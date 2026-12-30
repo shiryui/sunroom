@@ -1,0 +1,15 @@
+{
+  "top": ["projectIcon", "title", "spacer", "time"],
+  "middle": [],
+  "bottom": [],
+  "hidden": [
+    "projectName",
+    "environment:wide",
+    "branch:wide",
+    "terminals",
+    "subagents",
+    "pullRequest",
+    "issues",
+    "agents"
+  ]
+}

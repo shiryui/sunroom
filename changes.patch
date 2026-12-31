@@ -12,7 +12,7 @@ index 82fb81fc8b..55a2827deb 100644
    // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
    const draftId = DraftId.make("draft-52584");
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803..705f34d754 100644
+index 32047c8803..3a4b7f28d3 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -167,7 +167,7 @@ it("hides and restores an environment's threads and drafts from the project pick
@@ -195,6 +195,65 @@ index 32047c8803..705f34d754 100644
  });
  
  describe("sidebar thread group rows", () => {
+@@ -1731,6 +1775,58 @@ describe("sidebar thread group rows", () => {
+ 
+     expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
+   });
++
++  it.each(["Air", "MacBook Pro (2)"])(
++    "shows the whole machine name %s on a grouped row with room for it",
++    async (machineName) => {
++      await using _viewport = await useDesktopViewport();
++      using stack = new DisposableStack();
++      const style = document.createElement("style");
++      style.textContent = appCss;
++      document.head.append(style);
++      stack.defer(() => style.remove());
++      const previousSettings = getClientSettings();
++      stack.defer(() => __setClientSettingsForTests(previousSettings));
++      __setClientSettingsForTests({
++        ...DEFAULT_CLIENT_SETTINGS,
++        sidebarRowLayout: {
++          top: ["projectIcon", "title", "spacer", "environment:wide", "time"],
++          middle: [],
++          bottom: [],
++        },
++      });
++      const activeProject = project("active");
++      vi.mocked(useProjects).mockReturnValue([activeProject]);
++      vi.mocked(useQuietThreadShells).mockReturnValue([
++        makeThreadFixture({
++          environmentId: activeProject.environmentId,
++          projectId: activeProject.id,
++          id: ThreadId.make("grouped-thread"),
++          title: "Chat",
++          group: { id: "machine-group", name: "Machine group" },
++        }),
++      ]);
++      vi.mocked(useEnvironmentIdentities).mockReturnValue([
++        { environmentId: activeProject.environmentId, label: machineName },
++      ]);
++      stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
++      await using screen = await render(
++        <SidebarProvider>
++          <div style={{ width: 560 }}>
++            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++          </div>
++        </SidebarProvider>,
++      );
++      const name = screen.getByText(machineName, { exact: true });
++      await expect.element(name).toBeVisible();
++      const box = name.element();
++      const text = document.createRange();
++      text.selectNodeContents(box);
++      expect(box.getBoundingClientRect().width).toBeGreaterThanOrEqual(
++        text.getBoundingClientRect().width - 0.05,
++      );
++    },
++  );
+ });
+ 
+ describe("sidebar thread hover card", () => {
 diff --git a/apps/web/src/components/Sidebar.drag.ts b/apps/web/src/components/Sidebar.drag.ts
 index fa41c62d38..bcfe8b4b6c 100644
 --- a/apps/web/src/components/Sidebar.drag.ts
@@ -2563,6 +2622,21 @@ index 9fe3b4e18a..68fdae17d4 100644
      ),
    };
  }
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100efffe..3f1af358d2 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1821,7 +1821,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       ? {
+           lines: {
+             top: [],
+-            middle: withoutFolderItems(props.layout[titleLine]),
++            middle: withoutFolderItems(props.layout[titleLine]).filter(
++              (token) => variant !== "outline" || token.id !== "spacer",
++            ),
+             bottom: underTitleLine,
+           },
+           titleLine: "middle",
 diff --git a/apps/web/src/components/sidebar/routeReveal.ts b/apps/web/src/components/sidebar/routeReveal.ts
 index 2c4b7a7b3e..45ba6cd0dc 100644
 --- a/apps/web/src/components/sidebar/routeReveal.ts

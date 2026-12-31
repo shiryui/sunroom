@@ -12,7 +12,7 @@ index 82fb81fc8b..55a2827deb 100644
    // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
    const draftId = DraftId.make("draft-52584");
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803..c51753d2ee 100644
+index 32047c8803..705f34d754 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -167,7 +167,7 @@ it("hides and restores an environment's threads and drafts from the project pick
@@ -143,6 +143,58 @@ index 32047c8803..c51753d2ee 100644
    });
  
    it("only re-renders affected thread rows when switching threads", async () => {
+@@ -1693,6 +1692,51 @@ describe("sidebar thread group collapse", () => {
+     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
+     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+   });
++
++  it("keeps chats with an unfinished run visible in a collapsed group", async () => {
++    using stack = new DisposableStack();
++    const key = "t3code:sidebar:collapsed-groups";
++    const previous = window.localStorage.getItem(key);
++    stack.defer(() =>
++      previous === null
++        ? window.localStorage.removeItem(key)
++        : window.localStorage.setItem(key, previous),
++    );
++    window.localStorage.removeItem(key);
++
++    const proj = project("t3code");
++    const thread = (id: string, overrides: Partial<Parameters<typeof makeThreadFixture>[0]>) =>
++      makeThreadFixture({
++        environmentId: proj.environmentId,
++        id: ThreadId.make(id),
++        projectId: proj.id,
++        title: id,
++        group: { id: "run-group", name: "Run group" },
++        ...overrides,
++      });
++    vi.mocked(useProjects).mockReturnValue([proj]);
++    vi.mocked(useQuietThreadShells).mockReturnValue([
++      thread("running-chat", { remoteWorking: true }),
++      thread("asking-chat", { hasPendingApprovals: true }),
++      thread("idle-chat", {}),
++    ]);
++    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
++    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
++
++    await using screen = await render(
++      <SidebarProvider>
++        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++      </SidebarProvider>,
++    );
++    const heading = screen.getByRole("button", { name: /^Run group/ });
++    const row = (title: string) => screen.getByText(title, { exact: true });
++    await expect.element(row("idle-chat")).toBeVisible();
++    await userEvent.click(heading);
++    await expect.element(heading).toHaveAttribute("aria-expanded", "false");
++    await expect.element(row("idle-chat")).not.toBeInTheDocument();
++    await expect.element(row("running-chat")).toBeVisible();
++    await expect.element(row("asking-chat")).toBeVisible();
++  });
+ });
+ 
+ describe("sidebar thread group rows", () => {
 diff --git a/apps/web/src/components/Sidebar.drag.ts b/apps/web/src/components/Sidebar.drag.ts
 index fa41c62d38..bcfe8b4b6c 100644
 --- a/apps/web/src/components/Sidebar.drag.ts
@@ -245,7 +297,7 @@ index f50ab05194..b39801ee45 100644
    readonly open: boolean;
    readonly query: string;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f..f49175a304 100644
+index 51e109708f..c190538e22 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -52,7 +52,7 @@ import {
@@ -1056,6 +1108,15 @@ index 51e109708f..f49175a304 100644
            (scopedProjectKeys === null ||
              scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
            (draftTerminalLabel(session, draftTerminalLabels) !== null ||
+@@ -2544,7 +2664,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             section,
+             group,
+             // A collapsed group keeps the open thread's row, so the user can see where they are.
+-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
++            ...(outline.visibleKeys.includes(key) ? {} : { hidden: true }),
+           },
+         ];
+       });
 @@ -2573,10 +2693,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      }
      if (snoozedThreads.length > 0) {
@@ -1197,19 +1258,6 @@ index 51e109708f..f49175a304 100644
                  </>
 -              ) : scopedProjectGroups.length > 0 ? (
 +              ) : spaceFilter !== null ? (
-+                <>
-+                  <span>
-+                    <T>No active chats in the selected spaces</T>
-+                  </span>
-+                  <button
-+                    type="button"
-+                    onClick={() => hideSpaces([])}
-+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-+                  >
-+                    <T>Show all spaces</T>
-+                  </button>
-+                </>
-+              ) : isFilteringProjects ? (
                  <>
                    <span>
 -                    {settledCount > 0
@@ -1219,15 +1267,28 @@ index 51e109708f..f49175a304 100644
 -                      : scopedProjectGroups.length > 1
 -                        ? gt`No threads in these projects yet`
 -                        : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
++                    <T>No active chats in the selected spaces</T>
+                   </span>
+                   <button
+                     type="button"
+-                    onClick={() => setProjectScopeKeys([])}
++                    onClick={() => hideSpaces([])}
++                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
++                  >
++                    <T>Show all spaces</T>
++                  </button>
++                </>
++              ) : isFilteringProjects ? (
++                <>
++                  <span>
 +                    {onlyShownProject === null
 +                      ? gt`No threads in the selected projects`
 +                      : settledCount > 0
 +                        ? gt`No active threads in ${{ project: onlyShownProject.displayName }}`
 +                        : gt`No threads in ${{ project: onlyShownProject.displayName }} yet`}
-                   </span>
-                   <button
-                     type="button"
--                    onClick={() => setProjectScopeKeys([])}
++                  </span>
++                  <button
++                    type="button"
 +                    onClick={() => hideProjects([])}
                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                    >
@@ -1256,7 +1317,18 @@ index 51e109708f..f49175a304 100644
                  snoozedThreadCount={snoozedThreads.length}
                >
                  <ul
-@@ -4205,12 +4315,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4091,9 +4201,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                           }
+                           thread={thread}
+                           variant={rowVariant}
+-                          lastInGroup={
+-                            outline?.collapsed === true || outline?.members.at(-1) === thread
+-                          }
++                          lastInGroup={outline?.visibleKeys.at(-1) === threadKey}
+                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
+                           dragInGroup={
+                             dragState?.activeKey === threadKey && !isContextDrag
+@@ -4205,12 +4313,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          onFileDropDraft={handleFileDrop}
                        />,
                      ];
@@ -1273,7 +1345,7 @@ index 51e109708f..f49175a304 100644
                            <SidebarThreadGroup
                              key={outline.id}
                              outline={outline}
-@@ -4294,7 +4407,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4294,7 +4405,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          // Folders draw active rows in their own place below.
                          if (projectFolders !== null && item.section === "active") continue;
                          if (!item.hidden)
@@ -1284,7 +1356,7 @@ index 51e109708f..f49175a304 100644
                          continue;
                        }
                        if (projectFolders !== null && item.marker === "active-placeholder") {
-@@ -4411,35 +4526,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4411,35 +4524,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            break;
                          case "snoozed-header":
                            items.push(
@@ -1324,7 +1396,7 @@ index 51e109708f..f49175a304 100644
                              />,
                            );
                            break;
-@@ -4449,64 +4550,85 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4449,64 +4548,85 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                key="settled-placeholder"
                                marker="settled-placeholder"
                                label={gt({ context: "sidebar section" })`Settled`}
@@ -2428,6 +2500,69 @@ index 9c1e0b62b7..7921f1b51d 100644
          />
          {showEnvironmentFilter ? (
            <SidebarEnvironmentFilter
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index 9fe3b4e18a..68fdae17d4 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -86,6 +86,7 @@ interface Outline {
+   readonly section: SidebarSection;
+   readonly active: boolean;
+   readonly collapsed: boolean;
++  readonly visibleKeys: readonly string[];
+   readonly sharedWakeAt: string | null;
+ }
+ 
+@@ -102,6 +103,17 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
+ };
+ const UNREAD_DONE_RANK = 6;
+ 
++const UNFINISHED_RUN_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
++  "preparing",
++  "working",
++  "waiting",
++  "approval",
++  "input",
++  "request",
++]);
++const hasUnfinishedRun = (thread: Thread) =>
++  UNFINISHED_RUN_STATUSES.has(resolveThreadListRowStatus(thread));
++
+ /** The status of the member whose row status is most urgent, or null when none has one. */
+ function resolveHeadingStatus(
+   members: readonly Thread[],
+@@ -164,6 +176,8 @@ function sidebarOutlines(
+       const id = `group:${section}:${groupId}`;
+       const group = members[0]!.group!;
+       const icon = groupIcons.get(groupId);
++      const collapsed = toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section);
++      const keepsUnfinishedRuns = !startsCollapsed(section);
+       const outline = {
+         id,
+         group: icon ? { ...group, icon } : group,
+@@ -172,7 +186,13 @@ function sidebarOutlines(
+         partial:
+           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
+         active: activeKey !== null && keys.includes(activeKey),
+-        collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
++        collapsed,
++        visibleKeys: collapsed
++          ? keys.filter(
++              (key, index) =>
++                key === activeKey || (keepsUnfinishedRuns && hasUnfinishedRun(members[index]!)),
++            )
++          : keys,
+         sharedWakeAt:
+           section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
+             ? (members[0]!.snoozedUntil ?? null)
+@@ -238,7 +258,7 @@ export function useSidebarOutlines(input: {
+     toggleGroup,
+     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
+     orderedThreadKeys: threadKeys.filter(
+-      (key) => key === routeKey || !outlines.get(key)?.collapsed,
++      (key) => outlines.get(key)?.visibleKeys.includes(key) ?? true,
+     ),
+   };
+ }
 diff --git a/apps/web/src/components/sidebar/routeReveal.ts b/apps/web/src/components/sidebar/routeReveal.ts
 index 2c4b7a7b3e..45ba6cd0dc 100644
 --- a/apps/web/src/components/sidebar/routeReveal.ts

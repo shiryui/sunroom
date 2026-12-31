@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test the comment check
-        run: node --test checks/
+        run: node --test checks/new-comments.test.mjs
       - name: Look for new comments
         run: node checks/new-comments.mjs "$BASE"
         env:

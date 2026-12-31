@@ -58,8 +58,22 @@ T3 Code only knows about a space through its chats, so Sunroom saves a new space
 | `changes.patch` | Edits to files T3 Code already has |
 | `look/` | Colours and chat row layout |
 | `setup.sh` | Downloads T3 Code, adds the changes and builds |
+| `checks/` | Checks that GitHub runs on every push and pull request |
 
 T3 Code itself is not in this repo.
+
+## Checks
+
+Every push and pull request must install cleanly on T3 Code 0.1.18, pass lint, formatting, type checks and tests, and add no new code comments. After `./setup.sh`, run them yourself:
+
+```sh
+checks/t3code.sh lint
+checks/t3code.sh test-client
+checks/t3code.sh test-web
+node checks/new-comments.mjs
+```
+
+The last one reads committed changes only.
 
 ## Credits
 

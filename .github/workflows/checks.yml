@@ -1,0 +1,64 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  comments:
+    name: No new comments
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the comment check
+        run: node --test checks/
+      - name: Look for new comments
+        run: node checks/new-comments.mjs "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+  t3code:
+    name: Install, lint and test
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26.15.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('setup.sh') }}
+      - name: Install and build
+        id: install
+        run: ./setup.sh
+      - name: Lint, formatting and types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: checks/t3code.sh lint
+      - name: Test the shared code
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: checks/t3code.sh test-client
+      - name: Install the test browser
+        id: browser
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: t3code/apps/web
+        run: node_modules/.bin/playwright install --only-shell --with-deps chromium
+      - name: Test the app
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: checks/t3code.sh test-web

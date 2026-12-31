@@ -15,7 +15,10 @@ cp -R "$root/overlay/." "$checkout/"
 git -C "$checkout" apply "$root/changes.patch"
 
 if [ -n "${HOME_NAME:-}" ]; then
-  printf 'VITE_HOME_NAME=%s\n' "$HOME_NAME" > "$checkout/apps/web/.env.local"
+  printf 'VITE_HOME_NAME=%s\n' "$HOME_NAME" >> "$checkout/apps/web/.env.local"
+fi
+if [ -n "${SPACES_ON:-}" ]; then
+  printf 'VITE_HOME_SPACES_ON=%s\n' "$SPACES_ON" >> "$checkout/apps/web/.env.local"
 fi
 
 cd "$checkout"

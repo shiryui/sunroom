@@ -10,6 +10,7 @@ import { buildHomeSections, sortedByTime } from "./home.logic";
 export interface Space {
   readonly group: ThreadGroup;
   readonly members: ReadonlyArray<EnvironmentThreadShell>;
+  readonly anchors: ReadonlyArray<EnvironmentThreadShell>;
   readonly needsYou: ReadonlyArray<EnvironmentThreadShell>;
   readonly running: ReadonlyArray<EnvironmentThreadShell>;
   readonly open: ReadonlyArray<EnvironmentThreadShell>;
@@ -30,26 +31,35 @@ const isSettled = (thread: EnvironmentThreadShell) => thread.settledOverride ===
 
 export function buildSpaces(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly anchors: ReadonlyArray<EnvironmentThreadShell>;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly now: string;
 }): ReadonlyArray<Space> {
   const listed = filterVisibleThreadListThreads(input.threads, {
     delegatedUnderParent: input.delegatedUnderParent,
   });
-  const icons = threadGroupIcons(listed);
-  return [...threadGroups(listed)]
-    .map(([id, threads]): Space => {
-      const members = sortedByTime(threads, resolveThreadActivityTimestamp, "newestFirst");
+  const chatsBySpace = threadGroups(listed);
+  const anchorsBySpace = threadGroups(input.anchors);
+  const icons = threadGroupIcons([...listed, ...input.anchors]);
+  return [...new Set([...chatsBySpace.keys(), ...anchorsBySpace.keys()])]
+    .map((id): Space => {
+      const anchors = anchorsBySpace.get(id) ?? [];
+      const members = sortedByTime(
+        chatsBySpace.get(id) ?? [],
+        resolveThreadActivityTimestamp,
+        "newestFirst",
+      );
       const { needsYou, running, recent } = buildHomeSections({
         ...input,
         threads: members,
         recentLimit: Infinity,
       });
       const icon = icons.get(id);
-      const group = members[0]!.group!;
+      const group = (members[0] ?? anchors[0])!.group!;
       return {
         group: icon ? { ...group, icon } : group,
         members,
+        anchors,
         needsYou,
         running,
         open: recent.filter((thread) => !isSettled(thread)),
@@ -58,8 +68,9 @@ export function buildSpaces(input: {
             effectiveSnoozed(thread, { now: input.now }) ||
             (isSettled(thread) && recent.includes(thread)),
         ),
-        lastActivityAt: resolveThreadActivityTimestamp(members[0]!),
-        isFinished: members.every(isSettled) && needsYou.length + running.length === 0,
+        lastActivityAt: members[0] ? resolveThreadActivityTimestamp(members[0]) : null,
+        isFinished:
+          members.length > 0 && members.every(isSettled) && needsYou.length + running.length === 0,
       };
     })
     .toSorted(

@@ -11,7 +11,7 @@ A calmer front end for the T3 Code desktop app, with a Home page, spaces for rel
 ## What it adds
 
 - **Home.** See which chats need you, answer them there, and start a new chat with files attached.
-- **Spaces.** Group chats that share a goal, give each space an emoji, and open a page for each one. You can drag chats in from the sidebar.
+- **Spaces.** Group chats that share a goal, give each space an emoji, and open a page for each one. You can drag chats in from the sidebar. A space can start empty. If you use several machines, choose which one saves new spaces.
 - **Skills.** Search the skills your agent has, read the full description, and start a chat with one.
 - **A tidier sidebar.** Needs me, Spaces and Projects each show a count. You can drag projects into order and filter by project, space or environment. Snoozed and Settled stay fixed at the bottom.
 
@@ -37,12 +37,18 @@ HOME_NAME="Alex" ./setup.sh
 
 `HOME_NAME` is the name in the greeting. Leave it out for a greeting without a name.
 
+If you use several machines, add `SPACES_ON="my-server"` to choose which one saves new spaces by default. Use the machine's name as T3 Code shows it. You can still pick another on the Spaces page.
+
 The script downloads T3 Code 0.1.18 from its own repo, adds the files here, and builds it. Then:
 
 1. In T3 Code, open **View → Use Custom Frontend…** and choose the `t3code/apps/web/dist` folder the script prints.
 2. For spaces, turn on **Settings → Labs → Thread groups** on each machine you use.
 3. For the colours, open **Settings → Appearance → Create theme** and import [`look/sunroom.json`](look/sunroom.json).
 4. For one-line chat rows, open **Settings → Appearance → Sidebar thread rows**. Put the project icon, title, spacer and time on one line, and hide the rest. Or ask an agent in T3 Code to apply [`look/sidebar-row-layout.json`](look/sidebar-row-layout.json).
+
+## How empty spaces are saved
+
+T3 Code only knows about a space through its chats, so Sunroom saves a new space as an empty chat that it hides. No agent runs. Every device that runs Sunroom and connects to that machine shows the space. Standard T3 Code apps, including the phone app, show the empty chat as a normal row. Remove it with **Delete space** in Sunroom.
 
 ## What is in here
 

@@ -1455,6 +1455,42 @@ index 51e109708f..f49175a304 100644
        <SidebarChromeFooter isElectron={isElectron} />
      </SidebarFolderDrop>
    );
+diff --git a/apps/web/src/components/ThreadGroupDialog.tsx b/apps/web/src/components/ThreadGroupDialog.tsx
+index 8db928ec9c..f9d61b585c 100644
+--- a/apps/web/src/components/ThreadGroupDialog.tsx
++++ b/apps/web/src/components/ThreadGroupDialog.tsx
+@@ -3,6 +3,7 @@ import { randomUUID } from "../lib/utils";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { isSpaceAnchorId } from "@t3tools/client-runtime/state/space-anchor";
+ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+ import {
+   searchableThreadGroups,
+@@ -95,13 +96,19 @@ export function useSetThreadGroups() {
+   const gt = useGT();
+   const m = useMessages();
+   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
++  const deleteThread = useOrchestrationCommand(threadEnvironment.delete, { reportFailure: false });
+   return async (changes: readonly GroupChange[]) => {
+     const results = await Promise.all(
+       changes.map(({ thread, group }) =>
+-        setGroup({
+-          environmentId: thread.environmentId,
+-          input: { threadId: thread.id, group, expectedGroup: thread.group ?? null },
+-        }),
++        group === null && isSpaceAnchorId(thread.id)
++          ? deleteThread({
++              environmentId: thread.environmentId,
++              input: { threadId: thread.id, onlyIfUnused: true },
++            })
++          : setGroup({
++              environmentId: thread.environmentId,
++              input: { threadId: thread.id, group, expectedGroup: thread.group ?? null },
++            }),
+       ),
+     );
+     const failed = changes.flatMap(({ thread }, index) => {
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
 index 6e7a630fda..22a88d10a4 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
@@ -3477,14 +3513,15 @@ index e7441c22a2..a340e59c52 100644
    if (state.defaultAdvertisedEndpointKey !== previous.defaultAdvertisedEndpointKey) {
      pendingPreferences.defaultAdvertisedEndpointKey = state.defaultAdvertisedEndpointKey;
 diff --git a/apps/web/src/vite-env.d.ts b/apps/web/src/vite-env.d.ts
-index 7755de0dcd..1ac89f4a5c 100644
+index 7755de0dcd..8b21c9623f 100644
 --- a/apps/web/src/vite-env.d.ts
 +++ b/apps/web/src/vite-env.d.ts
-@@ -17,6 +17,7 @@ interface ImportMetaEnv {
+@@ -17,6 +17,8 @@ interface ImportMetaEnv {
    readonly VITE_RELAY_OTLP_TRACES_DATASET: string;
    readonly VITE_RELAY_OTLP_TRACES_TOKEN: string;
    readonly T3CODE_DESKTOP_UPDATE_REPOSITORY: string;
 +  readonly VITE_HOME_NAME: string | undefined;
++  readonly VITE_HOME_SPACES_ON: string | undefined;
    readonly APP_VERSION: string;
  }
  
@@ -3509,14 +3546,109 @@ index 3314b5186c..498aff04b4 100644
  }
  
 diff --git a/packages/client-runtime/package.json b/packages/client-runtime/package.json
-index 75225ca5a9..ac9f041ae4 100644
+index 75225ca5a9..90ef8ddc62 100644
 --- a/packages/client-runtime/package.json
 +++ b/packages/client-runtime/package.json
-@@ -201,6 +201,7 @@
+@@ -201,6 +201,8 @@
      "./state/thread-sort": "./src/state/threadSort.ts",
      "./state/thread-inbox": "./src/state/threadInbox.ts",
      "./state/workspace": "./src/state/workspace.ts",
 +    "./emoji-catalog": "./src/emojiCatalog.ts",
++    "./state/space-anchor": "./src/state/spaceAnchor.ts",
      "./icon-search": "./src/iconSearch.ts",
      "./thread-group-editor": "./src/threadGroupEditor.ts",
      "./state/thread-groups": "./src/state/threadGroups.ts",
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 7f0e894004..4b388db065 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -26,6 +26,7 @@ import {
+   threadFollowsConnection,
+   threadRuntimeIsActive,
+ } from "./models.ts";
++import { isSpaceAnchorId } from "./spaceAnchor.ts";
+ import { createListedThreadGroupsCache } from "./threadGroups.ts";
+ import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+ import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+@@ -1151,8 +1152,8 @@ export function createEnvironmentThreadShellAtoms(input: {
+ 
+   // Point reads and threadShellsAtom stay complete, so code that asks whether a thread
+   // exists (outboxes, drafts, removals) never mistakes a hidden thread for a missing one.
+-  let previousHiddenThreadKeys: ReadonlySet<string> = NO_HIDDEN_THREADS;
+-  const hiddenThreadKeysAtom = Atom.make((get) => {
++  let previousTagHiddenThreadKeys: ReadonlySet<string> = NO_HIDDEN_THREADS;
++  const tagHiddenThreadKeysAtom = Atom.make((get) => {
+     const environments = Array.from(
+       enabledEnvironmentIds(get(input.catalogValueAtom)),
+       (environmentId) => ({
+@@ -1162,7 +1163,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+     );
+     // Read shells only while some environment hides tags, so streaming ticks cost nothing otherwise.
+     if (!environments.some((environment) => environment.hiddenTags !== null)) {
+-      previousHiddenThreadKeys = NO_HIDDEN_THREADS;
++      previousTagHiddenThreadKeys = NO_HIDDEN_THREADS;
+       return NO_HIDDEN_THREADS;
+     }
+     const next = hiddenThreadKeys(
+@@ -1172,15 +1173,40 @@ export function createEnvironmentThreadShellAtoms(input: {
+       })),
+     );
+     if (
+-      next.size === previousHiddenThreadKeys.size &&
+-      [...next].every((key) => previousHiddenThreadKeys.has(key))
++      next.size === previousTagHiddenThreadKeys.size &&
++      [...next].every((key) => previousTagHiddenThreadKeys.has(key))
+     ) {
+-      return previousHiddenThreadKeys;
++      return previousTagHiddenThreadKeys;
+     }
+-    previousHiddenThreadKeys = next;
++    previousTagHiddenThreadKeys = next;
+     return next;
++  }).pipe(Atom.withLabel("environment-tag-hidden-thread-keys"));
++
++  const spaceAnchorRefsAtom = Atom.make((get) =>
++    get(threadRefsAtom).filter((ref) => isSpaceAnchorId(ref.threadId)),
++  ).pipe(
++    Atom.withEquality(arrayElementsEqual<ScopedThreadRef>),
++    Atom.withLabel("environment-space-anchor-refs"),
++  );
++
++  const hiddenThreadKeysAtom = Atom.make((get): ReadonlySet<string> => {
++    const hiddenByTag = get(tagHiddenThreadKeysAtom);
++    const anchors = get(spaceAnchorRefsAtom);
++    return anchors.length === 0
++      ? hiddenByTag
++      : new Set([...hiddenByTag, ...anchors.map(threadKey)]);
+   }).pipe(Atom.withLabel("environment-hidden-thread-keys"));
+ 
++  const spaceAnchorsAtom = Atom.make((get) =>
++    get(spaceAnchorRefsAtom).flatMap((ref) => {
++      const anchor = get(quietThreadShellAtomFamily(threadKey(ref)));
++      return anchor?.group && anchor.archivedAt === null ? [anchor] : [];
++    }),
++  ).pipe(
++    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
++    Atom.withLabel("environment-space-anchors"),
++  );
++
+   // A copy whose continuation is listed is left to `movedThreadCopyKeys`, which honours scopes.
+   // Shells leave out older settled threads, so a missing continuation hides its copy only while
+   // the destination is live and either removed it this generation or reads its family without
+@@ -1336,7 +1362,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+   // Hidden members (including older subagents with a group) must not keep a settled group in pickers.
+   const readListedGroups = createListedThreadGroupsCache();
+   const listedThreadGroupsAtom = Atom.make((get) =>
+-    readListedGroups(get(navigationThreadShellsAtom)),
++    readListedGroups([...get(navigationThreadShellsAtom), ...get(spaceAnchorsAtom)]),
+   );
+ 
+   // Quiet subagent children grouped by parent thread; suppresses streaming ticks on running subagents.
+@@ -1402,6 +1428,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+     threadShellsAtom,
+     visibleThreadShellsAtom,
+     hiddenThreadKeysAtom,
++    spaceAnchorsAtom,
+     anyEnvironmentHidingAtom,
+     quietThreadShellsAtom,
+     liveNavigationThreadShellsAtom,

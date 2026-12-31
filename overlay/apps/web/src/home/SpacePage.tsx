@@ -1,23 +1,28 @@
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { PencilIcon } from "lucide-react";
+import { PencilIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
-import { openThreadGroupDialog, useSetThreadGroups } from "../components/ThreadGroupDialog";
+import {
+  openThreadGroupDialog,
+  ungrouped,
+  useSetThreadGroups,
+} from "../components/ThreadGroupDialog";
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { isElectron } from "../env";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readThreadShells, useAllEnvironmentShellsBootstrapped } from "../state/entities";
-import { usePrimaryEnvironment } from "../state/environments";
+import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { textDirection } from "../textDirection";
 import "./home.css";
 import { clearMessage, MessageBox } from "./MessageBox";
 import { NeedsYouCard } from "./NeedsYouCard";
 import { PagePicker } from "./PagePicker";
+import { projectKeyOf, projectOptions } from "./projectOptions";
 import { SpaceEmojiPicker } from "./SpaceEmojiPicker";
 import { spaceDropProps } from "./chatDrop";
 import type { Space } from "./spaces.logic";
@@ -29,20 +34,26 @@ function SpaceComposer({ space }: { space: Space }) {
   const gt = useGT();
   const startChat = useStartSpaceChat();
   const available = useSpaceProjects();
+  const { environments } = useEnvironments();
   const originOf = useThreadOrigins();
   const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const labels = projectOptions(available, environments);
+  const anyProject = available.map(
+    (project, index) => [projectKeyOf(project), { project, label: labels[index]!.label }] as const,
+  );
+  const usedProjects = [...space.members, ...space.anchors].flatMap((thread) => {
+    const key = `${thread.environmentId}:${thread.projectId}`;
+    const project = available.find(
+      (candidate) =>
+        candidate.id === thread.projectId && candidate.environmentId === thread.environmentId,
+    );
+    if (!project) return [];
+    const { environmentLabel } = originOf(thread);
+    const label = environmentLabel ? `${project.title} · ${environmentLabel}` : project.title;
+    return [[key, { project, label }] as const];
+  });
   const options = new Map(
-    space.members.flatMap((thread) => {
-      const key = `${thread.environmentId}:${thread.projectId}`;
-      const project = available.find(
-        (candidate) =>
-          candidate.id === thread.projectId && candidate.environmentId === thread.environmentId,
-      );
-      if (!project) return [];
-      const { environmentLabel } = originOf(thread);
-      const label = environmentLabel ? `${project.title} · ${environmentLabel}` : project.title;
-      return [[key, { project, label }] as const];
-    }),
+    space.members.length === 0 ? [...usedProjects, ...anyProject] : usedProjects,
   );
   const [firstKey] = options.keys();
   const key = chosenKey !== null && options.has(chosenKey) ? chosenKey : firstKey;
@@ -80,8 +91,19 @@ function SpaceComposer({ space }: { space: Space }) {
 function SpaceContents({ space }: { space: Space }) {
   const gt = useGT();
   const originOf = useThreadOrigins();
+  const navigate = useNavigate();
   const setThreadGroups = useSetThreadGroups();
-  const { group, members, needsYou, running, open, setAside } = space;
+  const { group, members, anchors, needsYou, running, open, setAside } = space;
+  const deleteSpace = async () => {
+    if (members.length > 0) {
+      openThreadGroupDialog({ kind: "dissolve", group, threads: members });
+      return;
+    }
+    const failed = await setThreadGroups(
+      ungrouped(readThreadShells().filter((thread) => thread.group?.id === group.id)),
+    );
+    if (failed.length === 0) await navigate({ to: "/spaces" });
+  };
   const sections = [
     { title: gt`Running now`, threads: running },
     { title: gt`Chats`, threads: open },
@@ -122,7 +144,18 @@ function SpaceContents({ space }: { space: Space }) {
               <PencilIcon />
               <T>Edit</T>
             </Button>
+            {anchors.length > 0 ? (
+              <Button size="sm" variant="outline" onClick={() => void deleteSpace()}>
+                <Trash2Icon />
+                <T>Delete space</T>
+              </Button>
+            ) : null}
           </div>
+          {members.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              <T>No chats yet. Start one below, or drag one here from the sidebar.</T>
+            </p>
+          ) : null}
           {needsYou.length > 0 ? (
             <section aria-label={gt`Waiting on you`} className="flex flex-col gap-4">
               <h2 className="text-sm text-muted-foreground">

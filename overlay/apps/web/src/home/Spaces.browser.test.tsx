@@ -11,6 +11,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { spaceAnchorId } from "@t3tools/client-runtime/state/space-anchor";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -23,6 +24,7 @@ import {
   dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
   type FakeThread,
@@ -416,9 +418,8 @@ it.each(["/", "/spaces/launch"])("keeps the last chat above attached files on %s
   );
 });
 
-it("creates a space by name with its first chat", async () => {
+it("saves an empty space without starting an agent", async () => {
   await page.viewport(1280, 900);
-  using launch = recordRpc(ORCHESTRATION_V2_WS_METHODS.launchThread);
   using _environment = installFakeEnvironment(spaceThreads(), options);
   await using app = await openApp("/spaces");
 
@@ -432,16 +433,96 @@ it("creates a space by name with its first chat", async () => {
     .element(page.getByRole("textbox", { name: "Search emojis" }))
     .not.toBeInTheDocument();
   await userEvent.click(page.getByRole("button", { name: "Create space" }));
-  await vi.waitFor(() => expect(app.router.state.location.pathname).toMatch(/^\/draft\//));
-  await userEvent.type(page.getByTestId("composer-editor"), "Plan the beds");
-  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toMatch(/^\/spaces\/.+/));
+
+  const spaceId = app.router.state.location.pathname.split("/").at(-1)!;
+  const threadId = spaceAnchorId(spaceId);
+  expect(dispatchedCommands()).toEqual([
+    expect.objectContaining({
+      type: "thread.create",
+      threadId,
+      title: "Garden",
+      group: { id: spaceId, name: "Garden", icon: { kind: "emoji", emoji: "🪴" } },
+    }),
+    expect.objectContaining({ type: "thread.auto-settle.set", threadId, enabled: false }),
+  ]);
+  expect(dispatchedCommands()[0]).not.toHaveProperty("initialMessage");
+});
+
+it("stays on the form when the machine refuses the space", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment(spaceThreads(), {
+    ...options,
+    holdCommand: (command) => command.type === "thread.create",
+  });
+  await using app = await openApp("/spaces");
+
+  await userEvent.fill(page.getByRole("textbox", { name: "Name of the new space" }), "Garden");
+  await userEvent.click(page.getByRole("button", { name: "Create space" }));
+  await vi.waitFor(() => expect(dispatchedCommands()).toHaveLength(1));
+  await rejectPendingCommand("No room");
+  await expect.element(page.getByText("Couldn’t save the space")).toBeVisible();
+  expect(app.router.state.location.pathname).toBe("/spaces");
+});
+
+const garden = { id: "garden", name: "Garden" };
+const gardenAnchor: FakeThread = {
+  id: spaceAnchorId(garden.id),
+  title: "Hidden garden chat",
+  runs: [],
+  items: [],
+  shell: { group: garden },
+};
+
+it("lists an empty space but never its hidden chat", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([gardenAnchor, ...spaceThreads()], options);
+  await using app = await openApp("/");
+
+  const link = page.getByRole("region", { name: "Spaces" }).getByRole("link", { name: "Garden" });
+  await expect.element(link).toBeVisible();
+  await expect.element(page.getByText("Unrelated chat").first()).toBeVisible();
+  expect(page.getByText("Hidden garden chat").elements()).toHaveLength(0);
+  await userEvent.click(link);
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/spaces/garden"));
+  await expect.element(page.getByText(/No chats yet/)).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Project" })).toBeVisible();
+  expect(page.getByText("Hidden garden chat").elements()).toHaveLength(0);
+});
+
+it("deletes an empty space with its hidden chat", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([gardenAnchor, ...spaceThreads()], options);
+  await using app = await openApp("/spaces/garden");
+
+  await userEvent.click(page.getByRole("button", { name: "Delete space" }));
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/spaces"));
+  expect(dispatchedCommands()).toEqual([
+    expect.objectContaining({
+      type: "thread.delete",
+      threadId: gardenAnchor.id,
+      onlyIfUnused: true,
+    }),
+  ]);
+});
+
+it("keeps the chats when a space that has some is deleted", async () => {
+  await page.viewport(1280, 900);
+  const chat = grouped({ ...threadWithHistory("beds", 1), title: "Plan the beds" }, {}, garden);
+  using _environment = installFakeEnvironment([gardenAnchor, chat], options);
+  await using _app = await openApp("/spaces/garden");
+
+  await userEvent.click(page.getByRole("button", { name: "Delete space" }));
+  await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Ungroup threads" }));
   await vi.waitFor(() =>
-    expect(launch.calls).toContainEqual(
-      expect.objectContaining({
-        group: expect.objectContaining({ name: "Garden", icon: { kind: "emoji", emoji: "🪴" } }),
-      }),
+    expect(dispatchedCommands().filter(({ type }) => type !== "thread.visit")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "thread.delete", threadId: gardenAnchor.id }),
+        expect.objectContaining({ type: "thread.group.set", threadId: chat.id, group: null }),
+      ]),
     ),
   );
+  expect(dispatchedCommands().filter(({ type }) => type === "thread.delete")).toHaveLength(1);
 });
 
 it("offers to turn spaces on when the machine has them off", async () => {
@@ -1000,7 +1081,6 @@ it("still filters by a project on a plain click", async () => {
   await userEvent.click(projectRow("docs"));
 });
 
-const garden = { id: "garden", name: "Garden" };
 const twoSpaces = () => [
   ...spaceThreads(),
   grouped({ ...threadWithHistory("beds", 1), title: "Plan the beds" }, {}, garden),

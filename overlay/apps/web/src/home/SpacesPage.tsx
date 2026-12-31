@@ -28,10 +28,10 @@ import "./home.css";
 import { PagePicker } from "./PagePicker";
 import { SpaceEmojiPicker } from "./SpaceEmojiPicker";
 import { spaceDropProps } from "./chatDrop";
-import { projectKeyOf, projectOptions } from "./projectOptions";
+import { resolveSpaceHome, useSavedSpaceHome } from "./spaceHome";
 import { findSpaceNamed, type Space } from "./spaces.logic";
+import { useCreateSpace } from "./useCreateSpace";
 import { useSpaceProjects, useSpaces } from "./useSpaces";
-import { useStartSpaceChat } from "./useStartSpaceChat";
 
 function TurnOnSpaces({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -58,25 +58,49 @@ function TurnOnSpaces({ environmentId, label }: { environmentId: EnvironmentId; 
 
 function NewSpaceForm({
   projects,
-  defaultProject,
   spaces,
 }: {
   projects: ReadonlyArray<EnvironmentProject>;
-  defaultProject: EnvironmentProject;
   spaces: ReadonlyArray<Space>;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const startChat = useStartSpaceChat();
+  const createSpace = useCreateSpace();
   const { environments } = useEnvironments();
+  const threads = useVisibleThreadShells();
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const primary = usePrimaryEnvironment();
+  const [savedHome, setSavedHome] = useSavedSpaceHome();
+  const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState<ThreadGroup["icon"]>();
-  const [projectKey, setProjectKey] = useState<string | null>(null);
-  const project =
-    projects.find((candidate) => projectKeyOf(candidate) === projectKey) ?? defaultProject;
+  const machines = environments.filter(({ environmentId }) =>
+    projects.some((project) => project.environmentId === environmentId),
+  );
+  const { home, unavailable } = resolveSpaceHome(
+    machines,
+    savedHome,
+    primary?.environmentId ?? null,
+    import.meta.env.VITE_HOME_SPACES_ON,
+  );
+  const project = pickHomeProject({
+    projects: projects.filter((candidate) => candidate.environmentId === home?.environmentId),
+    threads,
+    connectedEnvironmentIds,
+    primary,
+  });
   const spaceName = threadGroupName(name);
   const current = spaces.filter((space) => !space.isFinished).map(({ group }) => group);
   const existing = findSpaceNamed(current, spaceName);
+
+  const openSpace = (spaceId: string) => navigate({ to: "/spaces/$spaceId", params: { spaceId } });
+  const saveSpace = async (space: ThreadGroup) => {
+    if (project === null) return;
+    setSaving(true);
+    const saved = await createSpace(project, space);
+    setSaving(false);
+    if (saved) await openSpace(space.id);
+  };
 
   return (
     <form
@@ -84,16 +108,12 @@ function NewSpaceForm({
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (spaceName === null) return;
+        if (spaceName === null || saving) return;
         if (existing) {
-          void navigate({ to: "/spaces/$spaceId", params: { spaceId: existing.id } });
+          void openSpace(existing.id);
           return;
         }
-        void startChat(project, {
-          id: randomUUID(),
-          name: spaceName,
-          ...(icon ? { icon } : {}),
-        });
+        void saveSpace({ id: randomUUID(), name: spaceName, ...(icon ? { icon } : {}) });
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -112,22 +132,40 @@ function NewSpaceForm({
             onChange={(event) => setName(event.currentTarget.value)}
           />
         </div>
-        <PagePicker
-          label={gt`Project for the first chat`}
-          value={projectKeyOf(project)}
-          items={projectOptions(projects, environments)}
-          onChange={setProjectKey}
-        />
-        <Button type="submit" disabled={spaceName === null}>
+        {home && machines.length > 1 ? (
+          <PagePicker
+            label={gt`Save new spaces on`}
+            value={home.environmentId}
+            items={machines.map(({ environmentId, label }) => ({
+              value: environmentId,
+              label: gt`Save on ${{ machine: label }}`,
+            }))}
+            onChange={(environmentId) => {
+              const machine = machines.find(
+                (candidate) => candidate.environmentId === environmentId,
+              );
+              if (machine) setSavedHome({ environmentId, label: machine.label });
+            }}
+          />
+        ) : null}
+        <Button type="submit" disabled={spaceName === null || saving}>
           {existing ? <T>Open space</T> : <T>Create space</T>}
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
         <T>
-          This opens the first chat. The space is saved when you send it. To add a chat you already
-          have, drag it from the sidebar onto a space.
+          A space can start empty. It shows on every device that runs Sunroom and connects to the
+          machine it is saved on.
         </T>
       </p>
+      {unavailable !== null && home ? (
+        <p role="status" className="text-sm text-warning-foreground">
+          <T>
+            <Var>{unavailable}</Var> is not available, so a new space will be saved on{" "}
+            <Var>{home.label}</Var>.
+          </T>
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -202,9 +240,6 @@ export function SpacesPage() {
   const configs = useServerConfigs();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const { environments } = useEnvironments();
-  const threads = useVisibleThreadShells();
-  const primary = usePrimaryEnvironment();
-  const defaultProject = pickHomeProject({ projects, threads, connectedEnvironmentIds, primary });
   const switchedOff = environments.filter(
     ({ environmentId }) =>
       connectedEnvironmentIds.includes(environmentId) &&
@@ -230,8 +265,8 @@ export function SpacesPage() {
               <T>Keep the chats for one goal together, whichever project they are in.</T>
             </p>
           </div>
-          {defaultProject ? (
-            <NewSpaceForm projects={projects} defaultProject={defaultProject} spaces={spaces} />
+          {projects.length > 0 ? (
+            <NewSpaceForm projects={projects} spaces={spaces} />
           ) : switchedOff.length === 0 ? (
             <p role="status" className="text-sm text-muted-foreground">
               <T>Connect to a machine with a project to create a space.</T>

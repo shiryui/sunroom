@@ -32,7 +32,7 @@ index 82fb81fc8b..55a2827deb 100644
    // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
    const draftId = DraftId.make("draft-52584");
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803..6b4cae458c 100644
+index 32047c8803..fe5c619bae 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -167,7 +167,7 @@ it("hides and restores an environment's threads and drafts from the project pick
@@ -177,12 +177,12 @@ index 32047c8803..6b4cae458c 100644
          const lines = [...card.children];
          const statusLine = lines.findIndex((line) => line.contains(working));
          expect(statusLine, "working: line holding the status").toBe(
-@@ -1693,6 +1689,51 @@ describe("sidebar thread group collapse", () => {
+@@ -1693,6 +1689,82 @@ describe("sidebar thread group collapse", () => {
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
      expect(heading("active").getAttribute("aria-expanded")).toBe("true");
    });
 +
-+  it("keeps chats with an unfinished run visible in a collapsed group", async () => {
++  it("keeps running and unopened finished chats visible in a collapsed group", async () => {
 +    using stack = new DisposableStack();
 +    const key = "t3code:sidebar:collapsed-groups";
 +    const previous = window.localStorage.getItem(key);
@@ -192,8 +192,13 @@ index 32047c8803..6b4cae458c 100644
 +        : window.localStorage.setItem(key, previous),
 +    );
 +    window.localStorage.removeItem(key);
++    const ui = useUiStateStore.getState();
++    stack.defer(() => useUiStateStore.setState(ui, true));
 +
 +    const proj = project("t3code");
++    const openDoneChatAt = (visitedAt: string) =>
++      useUiStateStore.getState().markThreadVisited(`${proj.environmentId}:done-chat`, visitedAt);
++    openDoneChatAt("2026-06-20T00:05:00.000Z");
 +    const thread = (id: string, overrides: Partial<Parameters<typeof makeThreadFixture>[0]>) =>
 +      makeThreadFixture({
 +        environmentId: proj.environmentId,
@@ -203,10 +208,30 @@ index 32047c8803..6b4cae458c 100644
 +        group: { id: "run-group", name: "Run group" },
 +        ...overrides,
 +      });
++    const finished = {
++      runtime: {
++        status: "completed" as const,
++        activeRunId: null,
++        providerInstanceId: ProviderInstanceId.make("codex"),
++        providerName: "codex",
++        lastError: null,
++        updatedAt: "2026-06-20T00:10:00.000Z",
++      },
++      latestRun: {
++        runId: RunId.make("finished-run"),
++        status: "completed" as const,
++        requestedAt: "2026-06-20T00:00:00.000Z",
++        startedAt: "2026-06-20T00:00:00.000Z",
++        completedAt: "2026-06-20T00:10:00.000Z",
++        assistantMessageId: null,
++      },
++    };
 +    vi.mocked(useProjects).mockReturnValue([proj]);
 +    vi.mocked(useQuietThreadShells).mockReturnValue([
 +      thread("running-chat", { remoteWorking: true }),
 +      thread("asking-chat", { hasPendingApprovals: true }),
++      thread("done-chat", finished),
++      thread("opened-chat", { ...finished, lastVisitedAt: "2026-06-20T00:15:00.000Z" }),
 +      thread("idle-chat", {}),
 +    ]);
 +    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
@@ -225,11 +250,17 @@ index 32047c8803..6b4cae458c 100644
 +    await expect.element(row("idle-chat")).not.toBeInTheDocument();
 +    await expect.element(row("running-chat")).toBeVisible();
 +    await expect.element(row("asking-chat")).toBeVisible();
++    await expect.element(row("done-chat")).toBeVisible();
++    await expect.element(row("opened-chat")).not.toBeInTheDocument();
++
++    openDoneChatAt("2026-06-20T00:20:00.000Z");
++    await expect.element(row("done-chat")).not.toBeInTheDocument();
++    await expect.element(row("running-chat")).toBeVisible();
 +  });
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1731,6 +1772,108 @@ describe("sidebar thread group rows", () => {
+@@ -1731,6 +1803,108 @@ describe("sidebar thread group rows", () => {
  
      expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
    });
@@ -2707,7 +2738,7 @@ index 9c1e0b62b7..7921f1b51d 100644
          {showEnvironmentFilter ? (
            <SidebarEnvironmentFilter
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e18a..15c731df8e 100644
+index 9fe3b4e18a..cfb7a0f792 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -86,6 +86,7 @@ interface Outline {
@@ -2718,7 +2749,7 @@ index 9fe3b4e18a..15c731df8e 100644
    readonly sharedWakeAt: string | null;
  }
  
-@@ -102,6 +103,17 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
+@@ -102,6 +103,29 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
  };
  const UNREAD_DONE_RANK = 6;
  
@@ -2730,22 +2761,58 @@ index 9fe3b4e18a..15c731df8e 100644
 +  "input",
 +  "request",
 +]);
-+const hasUnfinishedRun = (thread: Thread) =>
-+  UNFINISHED_RUN_STATUSES.has(resolveThreadListRowStatus(thread));
++const withLocalVisit = (
++  thread: Thread,
++  localLastVisitedAtById: Readonly<Record<string, string>>,
++) => ({
++  ...thread,
++  lastVisitedAt: resolveThreadLastVisitedAt(
++    thread.lastVisitedAt,
++    localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
++  ),
++});
++const isUnreadDone = (row: ReturnType<typeof withLocalVisit>) =>
++  resolveThreadListRowStatus(row) === "ready" && hasUnseenCompletion(row);
++const staysVisibleWhenCollapsed = (row: ReturnType<typeof withLocalVisit>) =>
++  UNFINISHED_RUN_STATUSES.has(resolveThreadListRowStatus(row)) || isUnreadDone(row);
 +
  /** The status of the member whose row status is most urgent, or null when none has one. */
  function resolveHeadingStatus(
    members: readonly Thread[],
-@@ -164,6 +176,8 @@ function sidebarOutlines(
+@@ -110,13 +134,9 @@ function resolveHeadingStatus(
+   let best: { status: ThreadListStatus; unread: boolean; goal: boolean; rank: number } | null =
+     null;
+   for (const thread of members) {
+-    const lastVisitedAt = resolveThreadLastVisitedAt(
+-      thread.lastVisitedAt,
+-      localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+-    );
+-    const row = { ...thread, lastVisitedAt };
++    const row = withLocalVisit(thread, localLastVisitedAtById);
+     const status = resolveThreadListRowStatus(row);
+-    const unread = status === "ready" && hasUnseenCompletion(row);
++    const unread = isUnreadDone(row);
+     const rank =
+       status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
+     if (rank !== undefined && (best === null || rank < best.rank)) {
+@@ -149,6 +169,7 @@ function sidebarOutlines(
+   activeKey: string | null,
+   settledThreads: readonly Thread[],
+   loadedThreads: readonly Thread[],
++  localLastVisitedAtById: Readonly<Record<string, string>>,
+ ) {
+   const result = new Map<string, Outline>();
+   const settledGroups = threadGroups(settledThreads);
+@@ -164,6 +185,8 @@ function sidebarOutlines(
        const id = `group:${section}:${groupId}`;
        const group = members[0]!.group!;
        const icon = groupIcons.get(groupId);
 +      const collapsed = toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section);
-+      const keepsUnfinishedRuns = !startsCollapsed(section);
++      const keepsLiveChats = !startsCollapsed(section);
        const outline = {
          id,
          group: icon ? { ...group, icon } : group,
-@@ -172,7 +186,13 @@ function sidebarOutlines(
+@@ -172,7 +195,17 @@ function sidebarOutlines(
          partial:
            section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
          active: activeKey !== null && keys.includes(activeKey),
@@ -2754,13 +2821,32 @@ index 9fe3b4e18a..15c731df8e 100644
 +        visibleKeys: collapsed
 +          ? keys.filter(
 +              (key, index) =>
-+                key === activeKey || (keepsUnfinishedRuns && hasUnfinishedRun(members[index]!)),
++                key === activeKey ||
++                (keepsLiveChats &&
++                  staysVisibleWhenCollapsed(
++                    withLocalVisit(members[index]!, localLastVisitedAtById),
++                  )),
 +            )
 +          : keys,
          sharedWakeAt:
            section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
              ? (members[0]!.snoozedUntil ?? null)
-@@ -238,7 +258,7 @@ export function useSidebarOutlines(input: {
+@@ -219,12 +252,14 @@ export function useSidebarOutlines(input: {
+         : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
+     );
+   };
++  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+   const outlines = sidebarOutlines(
+     input.sections,
+     new Set(stored),
+     routeKey,
+     input.settledThreads,
+     input.loadedThreads,
++    localLastVisitedAtById,
+   );
+   return {
+     /** By thread key. */
+@@ -238,7 +273,7 @@ export function useSidebarOutlines(input: {
      toggleGroup,
      // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
      orderedThreadKeys: threadKeys.filter(
@@ -2769,7 +2855,7 @@ index 9fe3b4e18a..15c731df8e 100644
      ),
    };
  }
-@@ -479,7 +499,7 @@ export function SidebarThreadGroup(props: {
+@@ -479,7 +514,7 @@ export function SidebarThreadGroup(props: {
                  data-sidebar-action-for={id}
                  size="icon-xs"
                  variant="ghost-muted"
@@ -2778,7 +2864,7 @@ index 9fe3b4e18a..15c731df8e 100644
                />
              }
            >
-@@ -502,7 +522,7 @@ export function SidebarThreadGroup(props: {
+@@ -502,7 +537,7 @@ export function SidebarThreadGroup(props: {
              <MenuSub>
                <MenuSubTrigger>
                  <SquarePenIcon />
@@ -2787,7 +2873,7 @@ index 9fe3b4e18a..15c731df8e 100644
                </MenuSubTrigger>
                <MenuSubPopup>
                  {destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
-@@ -525,24 +545,24 @@ export function SidebarThreadGroup(props: {
+@@ -525,24 +560,24 @@ export function SidebarThreadGroup(props: {
                }}
              >
                <SquarePenIcon />
@@ -2816,7 +2902,7 @@ index 9fe3b4e18a..15c731df8e 100644
              </MenuItem>
            ) : (
              <MenuSub>
-@@ -552,7 +572,7 @@ export function SidebarThreadGroup(props: {
+@@ -552,7 +587,7 @@ export function SidebarThreadGroup(props: {
                  }
                >
                  <ClockIcon />
@@ -2825,7 +2911,7 @@ index 9fe3b4e18a..15c731df8e 100644
                </MenuSubTrigger>
                <MenuSubPopup>
                  {presets.map((preset) => (
-@@ -588,11 +608,11 @@ export function SidebarThreadGroup(props: {
+@@ -588,11 +623,11 @@ export function SidebarThreadGroup(props: {
            <MenuSeparator />
            <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
              <PencilIcon />

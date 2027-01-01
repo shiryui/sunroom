@@ -13,7 +13,7 @@ A calmer front end for the T3 Code desktop app, with a Home page, spaces for rel
 - **Home.** See which chats need you, answer them there, and start a new chat with files attached.
 - **Spaces.** Group chats that share a goal, give each space an emoji, and open a page for each one. You can drag chats in from the sidebar. A space can start empty. If you use several machines, choose which one saves new spaces.
 - **Skills.** Search the skills your agent has, read the full description, and start a chat with one.
-- **A tidier sidebar.** Needs me, Spaces and Projects each show a count. You can drag projects into order and filter by project, space or environment. Snoozed and Settled stay fixed at the bottom.
+- **A tidier sidebar.** Needs me, Spaces and Projects each show a count. You can drag projects into order and filter by project, space or environment. Snoozed and Settled stay fixed at the bottom. Each running chat shows how long its job has run, and a finished one shows the total until you open it. The total appears only if T3 Code was open on that device while the job ran.
 
 | A space | Skills |
 | --- | --- |

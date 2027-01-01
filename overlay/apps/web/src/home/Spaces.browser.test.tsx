@@ -3,6 +3,7 @@ import {
   NodeId,
   ProjectId,
   ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -34,7 +35,9 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
 import "../index.css";
 import * as shelfHooks from "../state/olderSettledShelf";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useUiStateStore } from "../uiStateStore";
+import { startRunTimeTracking, useRunStartsStore } from "./runTime";
 import { NO_SPACE, useHiddenSpacesStore } from "./spaceFilter";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer
@@ -1589,4 +1592,76 @@ it("resets projects, spaces and environments with one row in the filter menu", a
     sidebarExcludedProjectKeys: [],
     sidebarExcludedEnvironmentIds: [],
   });
+});
+
+const timedNow = Date.parse("2026-03-18T12:00:00.000Z");
+const minutesAgo = (minutes: number) => DateTime.makeUnsafe(timedNow - minutes * 60_000);
+const fixedClock = () => {
+  vi.setSystemTime(timedNow);
+  return { [Symbol.dispose]: () => void vi.useRealTimers() };
+};
+const rowText = (title: string, text: string | RegExp) => chatRow(title).getByText(text);
+const timedChats = (state: "running" | "finished" | "opened") => {
+  const shell = {
+    lastVisitedAt: minutesAgo(state === "opened" ? 0 : 400),
+    latestRunStartedAt: minutesAgo(10),
+    ...(state === "running"
+      ? {
+          status: "running" as const,
+          activeRunId: RunId.make("run-timed"),
+          activityRunStatus: "running" as const,
+          activityRunStartedAt: minutesAgo(312),
+          latestRunCompletedAt: null,
+        }
+      : {
+          status: "completed" as const,
+          activityRunStartedAt: null,
+          latestRunCompletedAt: minutesAgo(2),
+        }),
+    latestRunId: RunId.make("run-timed"),
+  };
+  return [
+    grouped({ ...threadWithHistory("in-space", 1), title: "Chat in a space" }, shell),
+    { ...threadWithHistory("outside", 1), title: "Chat outside", shell },
+    { ...threadWithHistory("other", 1), title: "Other chat" },
+  ];
+};
+
+it("times a running job on every row, then keeps its total until the chat is opened", async () => {
+  using _clock = fixedClock();
+  await page.viewport(1280, 900);
+  useRunStartsStore.setState({ starts: {} });
+  using _running = installFakeEnvironment(timedChats("running"), options);
+  await using _app = await openApp("/");
+  const stopTracking = startRunTimeTracking(appAtomRegistry);
+  using _tracking = { [Symbol.dispose]: stopTracking };
+
+  await userEvent.click(page.getByRole("button", { name: /^Working/ }));
+  for (const title of ["Chat in a space", "Chat outside"]) {
+    await expect.element(rowText(title, "5h 12m")).toBeVisible();
+    await expect.element(rowText(title, "Working")).not.toBeInTheDocument();
+    await expect.element(chatRow(title)).toHaveAccessibleName(/Working/);
+  }
+
+  using _finished = installFakeEnvironment(timedChats("finished"), options);
+  for (const title of ["Chat in a space", "Chat outside"]) {
+    await expect.element(rowText(title, "5h 10m")).toBeVisible();
+    await expect.element(rowText(title, "Done")).not.toBeInTheDocument();
+    await expect.element(chatRow(title)).toHaveAccessibleName(/Done/);
+  }
+
+  using _opened = installFakeEnvironment(timedChats("opened"), options);
+  for (const title of ["Chat in a space", "Chat outside"]) {
+    await expect.element(rowText(title, "5h 10m")).not.toBeInTheDocument();
+  }
+});
+
+it("shows only the check when the job's start was never seen", async () => {
+  using _clock = fixedClock();
+  await page.viewport(1280, 900);
+  useRunStartsStore.setState({ starts: {} });
+  using _environment = installFakeEnvironment(timedChats("finished"), options);
+  await using _app = await openApp("/");
+  await expect.element(chatRow("Chat outside")).toHaveAccessibleName(/Done/);
+  await expect.element(rowText("Chat outside", /^\d+[hms]/)).not.toBeInTheDocument();
 });

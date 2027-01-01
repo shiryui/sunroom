@@ -1,3 +1,23 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 7d073b30d9..c7d78b08cc 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -60,6 +60,7 @@ import {
+   syncDocumentElectronPlatformClasses,
+   syncDocumentWindowControlsOverlayClass,
+ } from "./lib/windowControlsOverlay";
++import { startRunTimeTracking } from "./home/runTime";
+ import { isLocalEnvironmentDisabled } from "./localEnvironment";
+ import { startProviderAuthDelivery } from "./providerAuthDelivery";
+ import { getRouter, type AppRouter } from "./router";
+@@ -314,6 +315,7 @@ export function startAppServices(): AppRouter {
+   void whenLocaleReady().then(() => startDocumentTitle(router));
+   startKeybindingsUpdateToasts();
+   startThreadNotifications(appAtomRegistry, router);
++  startRunTimeTracking(appAtomRegistry);
+   startHostEnvironmentLookup();
+   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+     immediate: true,
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
 index 82fb81fc8b..55a2827deb 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
@@ -12,7 +32,7 @@ index 82fb81fc8b..55a2827deb 100644
    // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
    const draftId = DraftId.make("draft-52584");
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803..5282e7f3e5 100644
+index 32047c8803..6b4cae458c 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -167,7 +167,7 @@ it("hides and restores an environment's threads and drafts from the project pick
@@ -143,7 +163,21 @@ index 32047c8803..5282e7f3e5 100644
    });
  
    it("only re-renders affected thread rows when switching threads", async () => {
-@@ -1693,6 +1692,51 @@ describe("sidebar thread group collapse", () => {
+@@ -1498,11 +1497,8 @@ describe("sidebar thread card layout", () => {
+             (line) =>
+               line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
+           ) ?? "top";
+-        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+-        let working: Node | null = null;
+-        while (working === null && walker.nextNode()) {
+-          if (walker.currentNode.textContent === "Working") working = walker.currentNode;
+-        }
++        const working = card.querySelector(".lucide-circle-dashed");
++        expect(working, "working: status icon").not.toBeNull();
+         const lines = [...card.children];
+         const statusLine = lines.findIndex((line) => line.contains(working));
+         expect(statusLine, "working: line holding the status").toBe(
+@@ -1693,6 +1689,51 @@ describe("sidebar thread group collapse", () => {
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
      expect(heading("active").getAttribute("aria-expanded")).toBe("true");
    });
@@ -195,7 +229,7 @@ index 32047c8803..5282e7f3e5 100644
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1731,6 +1775,108 @@ describe("sidebar thread group rows", () => {
+@@ -1731,6 +1772,108 @@ describe("sidebar thread group rows", () => {
  
      expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
    });
@@ -2806,57 +2840,90 @@ index 9fe3b4e18a..15c731df8e 100644
          </MenuPopup>
        </Menu>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100efffe..34bfe66502 100644
+index c0100efffe..7f9a77364f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -847,18 +847,30 @@ export function resolveSidebarThreadStatus(
+@@ -105,6 +105,7 @@ import {
+   UserAlertFilledIcon,
+   UserFilledIcon,
+ } from "../Icons";
++import { useRunTotalMs } from "../../home/runTime";
+ import {
+   hasUnseenCompletion,
+   resolveThreadListRowStatus,
+@@ -847,30 +848,54 @@ export function resolveSidebarThreadStatus(
    return { status, topStatus, isWoke, isUnread };
  }
  
--export function ThreadTopStatusLabel(props: {
--  topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
-+function ThreadStatusDuration(props: {
++const ICONS_CLEAR_WITHOUT_WORDS: ReadonlySet<keyof typeof TOP_STATUS_ICONS> = new Set([
++  "working",
++  "input",
++  "action",
++  "approval",
++  "done",
++]);
++
++function RunTotal(props: {
++  thread: Pick<SidebarThreadSummary, "environmentId" | "id" | "latestRun">;
++}) {
++  const totalMs = useRunTotalMs(props.thread);
++  const messages = useMessages();
++  return totalMs === null ? null : (
++    <span aria-hidden className="tabular-nums">
++      {formatWorkingDurationLabel(totalMs, messages)}
++    </span>
++  );
++}
++
+ export function ThreadTopStatusLabel(props: {
+   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
    status: ThreadListStatus;
-   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
+-  thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
++  thread: Pick<SidebarThreadSummary, "environmentId" | "id" | "latestRun" | "runtime">;
++  words?: "all" | "when-unclear" | "none";
  }) {
 -  const { topStatus, status, thread } = props;
-+  const { status, thread } = props;
++  const { topStatus, status, thread, words = "all" } = props;
    const durationStart =
      status === "preparing" || status === "working"
        ? resolveWorkingStartedAt(thread)
        : status === "waiting"
          ? (thread.latestRun?.completedAt ?? null)
          : null;
-+  return durationStart !== null ? (
-+    <span aria-hidden>
-+      <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
-+    </span>
-+  ) : null;
-+}
-+
-+export function ThreadTopStatusLabel(props: {
-+  topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
-+  status: ThreadListStatus;
-+  thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
-+}) {
-+  const { topStatus, status, thread } = props;
++  const showsWords =
++    words === "all" || (words === "when-unclear" && !ICONS_CLEAR_WITHOUT_WORDS.has(topStatus.icon));
    return (
      <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
        <TopStatusIcon icon={topStatus.icon} />
-@@ -866,11 +878,7 @@ export function ThreadTopStatusLabel(props: {
+       {/* Not a live region: a collapsed sidebar is inert, so
            BackgroundThreadAnnouncer and the open thread's
            timeline speak status changes instead. */}
-       {topStatus.label}
--      {durationStart !== null ? (
--        <span aria-hidden>
--          <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
--        </span>
--      ) : null}
-+      <ThreadStatusDuration status={status} thread={thread} />
+-      {topStatus.label}
++      {showsWords ? topStatus.label : null}
+       {durationStart !== null ? (
+         <span aria-hidden>
+           <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
+         </span>
+       ) : null}
++      {words !== "all" && topStatus.icon === "done" ? <RunTotal thread={thread} /> : null}
      </span>
    );
  }
-@@ -1821,7 +1829,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1649,7 +1674,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   const statusNode = pendingSync ? (
+     <PendingSyncLabel />
+   ) : topStatus ? (
+-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
++    <ThreadTopStatusLabel
++      topStatus={topStatus}
++      status={status}
++      thread={thread}
++      words="when-unclear"
++    />
+   ) : null;
+   const itemNode = (token: SidebarRowToken): ReactNode => {
+     switch (token.id) {
+@@ -1821,7 +1851,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        ? {
            lines: {
              top: [],
@@ -2867,19 +2934,26 @@ index c0100efffe..34bfe66502 100644
              bottom: underTitleLine,
            },
            titleLine: "middle",
-@@ -2059,7 +2069,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2059,15 +2091,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </span>
                    ) : (inFolder || isWokeStatus) && topStatus ? (
                      // Folder rows have no status line, so the status takes the time slot.
 -                    // Outline rows keep the room for the title and show the icon alone.
-                     <span
-                       className={cn(
-                         "inline-flex items-center gap-1 text-xs font-medium",
-@@ -2068,6 +2077,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-                     >
-                       <TopStatusIcon icon={topStatus.icon} />
-                       {outline ? null : topStatus.label}
-+                      <ThreadStatusDuration status={status} thread={thread} />
+-                    <span
+-                      className={cn(
+-                        "inline-flex items-center gap-1 text-xs font-medium",
+-                        topStatus.className,
+-                      )}
+-                    >
+-                      <TopStatusIcon icon={topStatus.icon} />
+-                      {outline ? null : topStatus.label}
++                    <span className="inline-flex text-xs tabular-nums">
++                      <ThreadTopStatusLabel
++                        topStatus={topStatus}
++                        status={status}
++                        thread={thread}
++                        words={outline ? "none" : "when-unclear"}
++                      />
                      </span>
                    ) : outline ? null : (
                      <span className="text-xs">

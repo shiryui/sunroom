@@ -1623,8 +1623,15 @@ const timedChats = (state: "running" | "finished" | "opened") => {
   return [
     grouped({ ...threadWithHistory("in-space", 1), title: "Chat in a space" }, shell),
     { ...threadWithHistory("outside", 1), title: "Chat outside", shell },
+    grouped({ ...threadWithHistory("idle", 1), title: "Idle chat" }),
     { ...threadWithHistory("other", 1), title: "Other chat" },
   ];
+};
+const timedTitles = ["Chat in a space", "Chat outside"];
+const openWorkingShelf = async () => {
+  const shelf = page.getByRole("button", { name: /^Working/ });
+  await expect.element(shelf).toBeVisible();
+  if (shelf.element().getAttribute("aria-expanded") !== "true") await userEvent.click(shelf);
 };
 
 it("times a running job on every row, then keeps its total until the chat is opened", async () => {
@@ -1633,25 +1640,26 @@ it("times a running job on every row, then keeps its total until the chat is ope
   useRunStartsStore.setState({ starts: {} });
   using _running = installFakeEnvironment(timedChats("running"), options);
   await using _app = await openApp("/");
-  const stopTracking = startRunTimeTracking(appAtomRegistry);
-  using _tracking = { [Symbol.dispose]: stopTracking };
+  using _tracking = { [Symbol.dispose]: startRunTimeTracking(appAtomRegistry) };
 
-  await userEvent.click(page.getByRole("button", { name: /^Working/ }));
-  for (const title of ["Chat in a space", "Chat outside"]) {
+  await openWorkingShelf();
+  for (const title of timedTitles) {
     await expect.element(rowText(title, "5h 12m")).toBeVisible();
     await expect.element(rowText(title, "Working")).not.toBeInTheDocument();
     await expect.element(chatRow(title)).toHaveAccessibleName(/Working/);
   }
+  await expect.element(chatRow("Idle chat")).toBeVisible();
+  await expect.element(rowText("Idle chat", /^\d+[hms]/)).not.toBeInTheDocument();
 
   using _finished = installFakeEnvironment(timedChats("finished"), options);
-  for (const title of ["Chat in a space", "Chat outside"]) {
+  for (const title of timedTitles) {
     await expect.element(rowText(title, "5h 10m")).toBeVisible();
     await expect.element(rowText(title, "Done")).not.toBeInTheDocument();
     await expect.element(chatRow(title)).toHaveAccessibleName(/Done/);
   }
 
   using _opened = installFakeEnvironment(timedChats("opened"), options);
-  for (const title of ["Chat in a space", "Chat outside"]) {
+  for (const title of timedTitles) {
     await expect.element(rowText(title, "5h 10m")).not.toBeInTheDocument();
   }
 });
@@ -1664,7 +1672,7 @@ const spinTimings = (title: string) =>
     .map((animation) => {
       const { duration, easing, iterations } = animation.effect!.getTiming();
       const frameEasing = (animation.effect as KeyframeEffect).getKeyframes()[0]!.easing;
-      return { duration, easing, iterations, frameEasing };
+      return { duration, easing, iterations, frameEasing, playState: animation.playState };
     });
 
 it("turns the working icon slowly and smoothly and keeps the finished one still", async () => {
@@ -1672,20 +1680,25 @@ it("turns the working icon slowly and smoothly and keeps the finished one still"
   await page.viewport(1280, 900);
   using _running = installFakeEnvironment(timedChats("running"), options);
   await using _app = await openApp("/");
-  const workingShelf = page.getByRole("button", { name: /^Working/ });
-  await expect.element(workingShelf).toBeVisible();
-  if (workingShelf.element().getAttribute("aria-expanded") !== "true") {
-    await userEvent.click(workingShelf);
-  }
-  for (const title of ["Chat in a space", "Chat outside"]) {
+  await openWorkingShelf();
+  for (const title of timedTitles) {
     await expect.element(chatRow(title)).toHaveAccessibleName(/Working/);
-    expect(spinTimings(title)).toEqual([
-      { duration: 6000, easing: "linear", iterations: Infinity, frameEasing: "linear" },
-    ]);
+    chatRow(title).element().scrollIntoView({ block: "center" });
+    await expect
+      .poll(() => spinTimings(title))
+      .toEqual([
+        {
+          duration: 6000,
+          easing: "linear",
+          iterations: Infinity,
+          frameEasing: "linear",
+          playState: "running",
+        },
+      ]);
   }
 
   using _finished = installFakeEnvironment(timedChats("finished"), options);
-  for (const title of ["Chat in a space", "Chat outside"]) {
+  for (const title of timedTitles) {
     await expect.element(chatRow(title)).toHaveAccessibleName(/Done/);
     expect(spinTimings(title)).toEqual([]);
   }

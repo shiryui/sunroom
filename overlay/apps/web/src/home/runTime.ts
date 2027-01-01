@@ -3,6 +3,7 @@ import {
   resolveThreadWorkingStartedAt,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import * as Schema from "effect/Schema";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -25,14 +26,11 @@ type TimedThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "latest
 const keyOf = (thread: Pick<TimedThread, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+const isSavedRunStart = Schema.is(
+  Schema.Struct({ runId: Schema.String, startedAt: Schema.String }),
+);
 const isRunStart = (value: unknown): value is RunStart =>
-  typeof value === "object" &&
-  value !== null &&
-  "runId" in value &&
-  typeof value.runId === "string" &&
-  "startedAt" in value &&
-  typeof value.startedAt === "string" &&
-  Number.isFinite(Date.parse(value.startedAt));
+  isSavedRunStart(value) && Number.isFinite(Date.parse(value.startedAt));
 
 export function parseRunStarts(saved: unknown): RunStarts {
   const starts =

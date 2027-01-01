@@ -32,7 +32,7 @@ index 82fb81fc8b..55a2827deb 100644
    // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
    const draftId = DraftId.make("draft-52584");
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 32047c8803..fe5c619bae 100644
+index 32047c8803..6767eed18a 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -167,7 +167,7 @@ it("hides and restores an environment's threads and drafts from the project pick
@@ -177,7 +177,7 @@ index 32047c8803..fe5c619bae 100644
          const lines = [...card.children];
          const statusLine = lines.findIndex((line) => line.contains(working));
          expect(statusLine, "working: line holding the status").toBe(
-@@ -1693,6 +1689,82 @@ describe("sidebar thread group collapse", () => {
+@@ -1693,6 +1689,88 @@ describe("sidebar thread group collapse", () => {
      await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
      expect(heading("active").getAttribute("aria-expanded")).toBe("true");
    });
@@ -230,6 +230,10 @@ index 32047c8803..fe5c619bae 100644
 +    vi.mocked(useQuietThreadShells).mockReturnValue([
 +      thread("running-chat", { remoteWorking: true }),
 +      thread("asking-chat", { hasPendingApprovals: true }),
++      thread("needs-you-chat", {
++        hasPendingUserInput: true,
++        pendingBackgroundTasks: [{ taskId: "sign-in", kind: "command", needsUserAction: true }],
++      }),
 +      thread("done-chat", finished),
 +      thread("opened-chat", { ...finished, lastVisitedAt: "2026-06-20T00:15:00.000Z" }),
 +      thread("idle-chat", {}),
@@ -250,6 +254,8 @@ index 32047c8803..fe5c619bae 100644
 +    await expect.element(row("idle-chat")).not.toBeInTheDocument();
 +    await expect.element(row("running-chat")).toBeVisible();
 +    await expect.element(row("asking-chat")).toBeVisible();
++    await expect.element(row("needs-you-chat")).toBeVisible();
++    await expect.element(heading).toHaveAccessibleName(/Needs you/);
 +    await expect.element(row("done-chat")).toBeVisible();
 +    await expect.element(row("opened-chat")).not.toBeInTheDocument();
 +
@@ -260,60 +266,10 @@ index 32047c8803..fe5c619bae 100644
  });
  
  describe("sidebar thread group rows", () => {
-@@ -1731,6 +1803,108 @@ describe("sidebar thread group rows", () => {
+@@ -1731,6 +1809,58 @@ describe("sidebar thread group rows", () => {
  
      expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
    });
-+
-+  it("shows how long a grouped chat has been running", async () => {
-+    const proj = project("t3code");
-+    const startedAt = "2026-06-20T00:00:00.000Z";
-+    const thread = (id: string, overrides: Partial<Parameters<typeof makeThreadFixture>[0]>) =>
-+      makeThreadFixture({
-+        environmentId: proj.environmentId,
-+        id: ThreadId.make(id),
-+        projectId: proj.id,
-+        title: id,
-+        group: { id: "timed-group", name: "Timed group" },
-+        ...overrides,
-+      });
-+    vi.mocked(useProjects).mockReturnValue([proj]);
-+    vi.mocked(useQuietThreadShells).mockReturnValue([
-+      thread("running-chat", {
-+        runtime: {
-+          status: "running",
-+          activeRunId: RunId.make("timed-run"),
-+          providerInstanceId: ProviderInstanceId.make("codex"),
-+          providerName: "codex",
-+          lastError: null,
-+          updatedAt: startedAt,
-+        },
-+        latestRun: {
-+          runId: RunId.make("timed-run"),
-+          status: "running",
-+          requestedAt: startedAt,
-+          startedAt,
-+          completedAt: null,
-+          assistantMessageId: null,
-+        },
-+      }),
-+      thread("idle-chat", {}),
-+    ]);
-+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
-+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
-+
-+    await using screen = await render(
-+      <SidebarProvider>
-+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-+      </SidebarProvider>,
-+    );
-+    const row = (id: string) =>
-+      screen.container.querySelector(
-+        `[data-sidebar-row$="${id}"][data-testid="sidebar-row-outline"]`,
-+      );
-+    await expect.poll(() => row("running-chat")?.textContent).toMatch(/\d+h \d+m/);
-+    expect(row("idle-chat")?.textContent).not.toMatch(/\d+[smh]/);
-+  });
 +
 +  it.each(["Air", "MacBook Pro (2)"])(
 +    "shows the whole machine name %s on a grouped row with room for it",
@@ -2738,10 +2694,10 @@ index 9c1e0b62b7..7921f1b51d 100644
          {showEnvironmentFilter ? (
            <SidebarEnvironmentFilter
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e18a..cfb7a0f792 100644
+index 9fe3b4e18a..108eb19062 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -86,6 +86,7 @@ interface Outline {
+@@ -86,12 +86,14 @@ interface Outline {
    readonly section: SidebarSection;
    readonly active: boolean;
    readonly collapsed: boolean;
@@ -2749,53 +2705,38 @@ index 9fe3b4e18a..cfb7a0f792 100644
    readonly sharedWakeAt: string | null;
  }
  
-@@ -102,6 +103,29 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
+ // Lower is more urgent. A status left out, like offline, leaves the heading its count.
+ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
+   input: 0,
++  action: 0,
+   approval: 1,
+   request: 2,
+   limited: 2,
+@@ -102,6 +104,8 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
  };
  const UNREAD_DONE_RANK = 6;
  
-+const UNFINISHED_RUN_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
-+  "preparing",
-+  "working",
-+  "waiting",
-+  "approval",
-+  "input",
-+  "request",
-+]);
-+const withLocalVisit = (
-+  thread: Thread,
-+  localLastVisitedAtById: Readonly<Record<string, string>>,
-+) => ({
-+  ...thread,
-+  lastVisitedAt: resolveThreadLastVisitedAt(
-+    thread.lastVisitedAt,
-+    localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
-+  ),
-+});
-+const isUnreadDone = (row: ReturnType<typeof withLocalVisit>) =>
-+  resolveThreadListRowStatus(row) === "ready" && hasUnseenCompletion(row);
-+const staysVisibleWhenCollapsed = (row: ReturnType<typeof withLocalVisit>) =>
-+  UNFINISHED_RUN_STATUSES.has(resolveThreadListRowStatus(row)) || isUnreadDone(row);
++const HIDDEN_WHEN_COLLAPSED: ReadonlySet<ThreadListStatus> = new Set(["failed", "limited"]);
 +
  /** The status of the member whose row status is most urgent, or null when none has one. */
  function resolveHeadingStatus(
    members: readonly Thread[],
-@@ -110,13 +134,9 @@ function resolveHeadingStatus(
-   let best: { status: ThreadListStatus; unread: boolean; goal: boolean; rank: number } | null =
-     null;
-   for (const thread of members) {
--    const lastVisitedAt = resolveThreadLastVisitedAt(
--      thread.lastVisitedAt,
--      localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
--    );
--    const row = { ...thread, lastVisitedAt };
-+    const row = withLocalVisit(thread, localLastVisitedAtById);
-     const status = resolveThreadListRowStatus(row);
--    const unread = status === "ready" && hasUnseenCompletion(row);
-+    const unread = isUnreadDone(row);
-     const rank =
-       status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
-     if (rank !== undefined && (best === null || rank < best.rank)) {
-@@ -149,6 +169,7 @@ function sidebarOutlines(
+@@ -126,6 +130,14 @@ function resolveHeadingStatus(
+   return best;
+ }
+ 
++function staysVisibleWhenCollapsed(
++  thread: Thread,
++  localLastVisitedAtById: Readonly<Record<string, string>>,
++) {
++  const shown = resolveHeadingStatus([thread], localLastVisitedAtById);
++  return shown !== null && !HIDDEN_WHEN_COLLAPSED.has(shown.status);
++}
++
+ /** The group of a heading's row id. Undefined for a thread row. */
+ export const outlineGroupId = (rowId: string) => /^group:[a-z]+:(.+)$/.exec(rowId)?.[1];
+ /** The section a heading's row id lists in. */
+@@ -149,6 +161,7 @@ function sidebarOutlines(
    activeKey: string | null,
    settledThreads: readonly Thread[],
    loadedThreads: readonly Thread[],
@@ -2803,7 +2744,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
  ) {
    const result = new Map<string, Outline>();
    const settledGroups = threadGroups(settledThreads);
-@@ -164,6 +185,8 @@ function sidebarOutlines(
+@@ -164,6 +177,8 @@ function sidebarOutlines(
        const id = `group:${section}:${groupId}`;
        const group = members[0]!.group!;
        const icon = groupIcons.get(groupId);
@@ -2812,7 +2753,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
        const outline = {
          id,
          group: icon ? { ...group, icon } : group,
-@@ -172,7 +195,17 @@ function sidebarOutlines(
+@@ -172,7 +187,15 @@ function sidebarOutlines(
          partial:
            section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
          active: activeKey !== null && keys.includes(activeKey),
@@ -2823,15 +2764,13 @@ index 9fe3b4e18a..cfb7a0f792 100644
 +              (key, index) =>
 +                key === activeKey ||
 +                (keepsLiveChats &&
-+                  staysVisibleWhenCollapsed(
-+                    withLocalVisit(members[index]!, localLastVisitedAtById),
-+                  )),
++                  staysVisibleWhenCollapsed(members[index]!, localLastVisitedAtById)),
 +            )
 +          : keys,
          sharedWakeAt:
            section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
              ? (members[0]!.snoozedUntil ?? null)
-@@ -219,12 +252,14 @@ export function useSidebarOutlines(input: {
+@@ -219,12 +242,14 @@ export function useSidebarOutlines(input: {
          : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
      );
    };
@@ -2846,7 +2785,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
    );
    return {
      /** By thread key. */
-@@ -238,7 +273,7 @@ export function useSidebarOutlines(input: {
+@@ -238,7 +263,7 @@ export function useSidebarOutlines(input: {
      toggleGroup,
      // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
      orderedThreadKeys: threadKeys.filter(
@@ -2855,7 +2794,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
      ),
    };
  }
-@@ -479,7 +514,7 @@ export function SidebarThreadGroup(props: {
+@@ -479,7 +504,7 @@ export function SidebarThreadGroup(props: {
                  data-sidebar-action-for={id}
                  size="icon-xs"
                  variant="ghost-muted"
@@ -2864,7 +2803,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
                />
              }
            >
-@@ -502,7 +537,7 @@ export function SidebarThreadGroup(props: {
+@@ -502,7 +527,7 @@ export function SidebarThreadGroup(props: {
              <MenuSub>
                <MenuSubTrigger>
                  <SquarePenIcon />
@@ -2873,7 +2812,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
                </MenuSubTrigger>
                <MenuSubPopup>
                  {destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
-@@ -525,24 +560,24 @@ export function SidebarThreadGroup(props: {
+@@ -525,24 +550,24 @@ export function SidebarThreadGroup(props: {
                }}
              >
                <SquarePenIcon />
@@ -2902,7 +2841,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
              </MenuItem>
            ) : (
              <MenuSub>
-@@ -552,7 +587,7 @@ export function SidebarThreadGroup(props: {
+@@ -552,7 +577,7 @@ export function SidebarThreadGroup(props: {
                  }
                >
                  <ClockIcon />
@@ -2911,7 +2850,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
                </MenuSubTrigger>
                <MenuSubPopup>
                  {presets.map((preset) => (
-@@ -588,11 +623,11 @@ export function SidebarThreadGroup(props: {
+@@ -588,11 +613,11 @@ export function SidebarThreadGroup(props: {
            <MenuSeparator />
            <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
              <PencilIcon />
@@ -2926,7 +2865,7 @@ index 9fe3b4e18a..cfb7a0f792 100644
          </MenuPopup>
        </Menu>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100efffe..f74ac3b62a 100644
+index c0100efffe..4e337fbecf 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -105,6 +105,7 @@ import {
@@ -2937,23 +2876,25 @@ index c0100efffe..f74ac3b62a 100644
  import {
    hasUnseenCompletion,
    resolveThreadListRowStatus,
-@@ -725,7 +726,14 @@ export function TopStatusIcon(props: {
+@@ -725,7 +726,16 @@ export function TopStatusIcon(props: {
    const Icon = TOP_STATUS_ICONS[props.icon];
    // Icons center on the line box; Inter's caps sit half a pixel above its middle.
    return (
 -    <Icon aria-hidden className={cn("size-3.5 shrink-0 -translate-y-[0.5px]", props.className)} />
 +    <Icon
 +      aria-hidden
++      ref={props.icon === "working" ? observeVisibleAnimation : undefined}
 +      className={cn(
 +        "size-3.5 shrink-0 -translate-y-[0.5px]",
-+        props.icon === "working" && "motion-safe:animate-status-spin",
++        props.icon === "working" &&
++          "motion-safe:visible-animate-spin [--animate-spin:spin_6s_linear_infinite]",
 +        props.className,
 +      )}
 +    />
    );
  }
  
-@@ -847,30 +855,54 @@ export function resolveSidebarThreadStatus(
+@@ -847,30 +857,54 @@ export function resolveSidebarThreadStatus(
    return { status, topStatus, isWoke, isUnread };
  }
  
@@ -3011,7 +2952,7 @@ index c0100efffe..f74ac3b62a 100644
      </span>
    );
  }
-@@ -1649,7 +1681,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1649,7 +1683,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    const statusNode = pendingSync ? (
      <PendingSyncLabel />
    ) : topStatus ? (
@@ -3025,7 +2966,7 @@ index c0100efffe..f74ac3b62a 100644
    ) : null;
    const itemNode = (token: SidebarRowToken): ReactNode => {
      switch (token.id) {
-@@ -1821,7 +1858,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1821,7 +1860,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        ? {
            lines: {
              top: [],
@@ -3036,7 +2977,7 @@ index c0100efffe..f74ac3b62a 100644
              bottom: underTitleLine,
            },
            titleLine: "middle",
-@@ -2059,15 +2098,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2059,15 +2100,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </span>
                    ) : (inFolder || isWokeStatus) && topStatus ? (
                      // Folder rows have no status line, so the status takes the time slot.
@@ -3368,18 +3309,10 @@ index 246afda850..3bc7bc8269 100644
      );
  
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 318598b516..772a4af1da 100644
+index 318598b516..f68e1d2553 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -265,6 +265,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
-      compositor updates discrete frames instead of every vsync. */
-   --animate-status-pulse: status-pulse 2s infinite;
-   --animate-status-ping: status-ping 2s infinite;
-+  --animate-status-spin: spin 6s linear infinite;
-   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
-      The row alternates two identical keyframes so each stash restarts it without a remount. */
-   --animate-stash-pulse-row: stash-pulse-row 1400ms;
-@@ -456,6 +457,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -456,6 +456,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    }
  }
  

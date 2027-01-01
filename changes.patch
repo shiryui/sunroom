@@ -2232,7 +2232,7 @@ index 9fe3b4e18a..108eb19062 100644
          </MenuPopup>
        </Menu>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100efffe..4e337fbecf 100644
+index c0100efffe..3eb22e9c2b 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -105,6 +105,7 @@ import {
@@ -2243,25 +2243,35 @@ index c0100efffe..4e337fbecf 100644
  import {
    hasUnseenCompletion,
    resolveThreadListRowStatus,
-@@ -725,7 +726,16 @@ export function TopStatusIcon(props: {
+@@ -724,9 +725,24 @@ export function TopStatusIcon(props: {
+ }) {
    const Icon = TOP_STATUS_ICONS[props.icon];
    // Icons center on the line box; Inter's caps sit half a pixel above its middle.
-   return (
+-  return (
 -    <Icon aria-hidden className={cn("size-3.5 shrink-0 -translate-y-[0.5px]", props.className)} />
-+    <Icon
-+      aria-hidden
-+      ref={props.icon === "working" ? observeVisibleAnimation : undefined}
-+      className={cn(
-+        "size-3.5 shrink-0 -translate-y-[0.5px]",
-+        props.icon === "working" &&
-+          "motion-safe:visible-animate-spin [--animate-spin:spin_6s_linear_infinite]",
-+        props.className,
-+      )}
-+    />
-   );
+-  );
++  const placement = "shrink-0 -translate-y-[0.5px]";
++  if (props.icon === "working") {
++    return (
++      // see docs/adr/0002-spin-a-wrapper-not-the-svg.md
++      <span
++        aria-hidden
++        ref={observeVisibleAnimation}
++        className={cn(
++          "inline-flex motion-safe:visible-animate-spin [--animate-spin:spin_6s_steps(180)_infinite]",
++          placement,
++          props.className,
++        )}
++      >
++        <Icon className="size-3.5" />
++      </span>
++    );
++  }
++  return <Icon aria-hidden className={cn("size-3.5", placement, props.className)} />;
  }
  
-@@ -847,30 +857,54 @@ export function resolveSidebarThreadStatus(
+ /** A thread's status as rows show it: label, icon and color. Null when there is nothing to show. */
+@@ -847,30 +863,54 @@ export function resolveSidebarThreadStatus(
    return { status, topStatus, isWoke, isUnread };
  }
  
@@ -2319,7 +2329,7 @@ index c0100efffe..4e337fbecf 100644
      </span>
    );
  }
-@@ -1649,7 +1683,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1649,7 +1689,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    const statusNode = pendingSync ? (
      <PendingSyncLabel />
    ) : topStatus ? (
@@ -2333,7 +2343,7 @@ index c0100efffe..4e337fbecf 100644
    ) : null;
    const itemNode = (token: SidebarRowToken): ReactNode => {
      switch (token.id) {
-@@ -1821,7 +1860,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1821,7 +1866,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        ? {
            lines: {
              top: [],
@@ -2344,7 +2354,7 @@ index c0100efffe..4e337fbecf 100644
              bottom: underTitleLine,
            },
            titleLine: "middle",
-@@ -2059,15 +2100,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2059,15 +2106,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </span>
                    ) : (inFolder || isWokeStatus) && topStatus ? (
                      // Folder rows have no status line, so the status takes the time slot.
@@ -2570,6 +2580,53 @@ index 318598b516..f68e1d2553 100644
  @utility glass-backdrop {
    -webkit-backdrop-filter: var(
      --glass-backdrop-filter,
+diff --git a/apps/web/src/lib/visibleAnimation.ts b/apps/web/src/lib/visibleAnimation.ts
+index 9aa40b5375..0c3774206a 100644
+--- a/apps/web/src/lib/visibleAnimation.ts
++++ b/apps/web/src/lib/visibleAnimation.ts
+@@ -9,10 +9,20 @@ const visibilityCounts = new Map<Document, number>();
+ let observer: IntersectionObserver | null = null;
+ let reducedMotion: MediaQueryList | null = null;
+ 
++// see docs/adr/0003-pause-animations-in-the-background.md
++function appIsInFront(ownerDocument: Document) {
++  try {
++    return (ownerDocument.defaultView?.top?.document ?? ownerDocument).hasFocus();
++  } catch {
++    return ownerDocument.hasFocus();
++  }
++}
++
+ function updateAnimation(animation: ObservedAnimation) {
+   const running =
+     animation.intersecting &&
+     animation.document.visibilityState === "visible" &&
++    appIsInFront(animation.document) &&
+     !reducedMotion?.matches;
+   animation.element.style.setProperty("--visible-animation-state", running ? "running" : "paused");
+   animation.element.style.setProperty(
+@@ -33,6 +43,8 @@ function releaseVisibility(ownerDocument: Document) {
+   }
+   visibilityCounts.delete(ownerDocument);
+   ownerDocument.removeEventListener("visibilitychange", updateAnimations);
++  ownerDocument.defaultView?.removeEventListener("focus", updateAnimations);
++  ownerDocument.defaultView?.removeEventListener("blur", updateAnimations);
+ }
+ 
+ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null) {
+@@ -60,7 +72,11 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
+   if (previous?.document !== ownerDocument) {
+     if (previous) releaseVisibility(previous.document);
+     const count = visibilityCounts.get(ownerDocument) ?? 0;
+-    if (count === 0) ownerDocument.addEventListener("visibilitychange", updateAnimations);
++    if (count === 0) {
++      ownerDocument.addEventListener("visibilitychange", updateAnimations);
++      ownerDocument.defaultView?.addEventListener("focus", updateAnimations);
++      ownerDocument.defaultView?.addEventListener("blur", updateAnimations);
++    }
+     visibilityCounts.set(ownerDocument, count + 1);
+   }
+   const animation = { element, document: ownerDocument, intersecting: false };
 diff --git a/apps/web/src/routes/_chat.index.tsx b/apps/web/src/routes/_chat.index.tsx
 index c89141730a..6b7f28100c 100644
 --- a/apps/web/src/routes/_chat.index.tsx

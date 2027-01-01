@@ -1576,7 +1576,15 @@ const spinTimings = (title: string) =>
     .map((animation) => {
       const { duration, easing, iterations } = animation.effect!.getTiming();
       const frameEasing = (animation.effect as KeyframeEffect).getKeyframes()[0]!.easing;
-      return { duration, easing, iterations, frameEasing, playState: animation.playState };
+      const turnedElement = (animation.effect as KeyframeEffect).target!.localName;
+      return {
+        duration,
+        easing,
+        iterations,
+        frameEasing,
+        turnedElement,
+        playState: animation.playState,
+      };
     });
 
 it("turns the working icon slowly and smoothly and keeps the finished one still", async () => {
@@ -1595,7 +1603,8 @@ it("turns the working icon slowly and smoothly and keeps the finished one still"
           duration: 6000,
           easing: "linear",
           iterations: Infinity,
-          frameEasing: "linear",
+          frameEasing: "steps(180)",
+          turnedElement: "span",
           playState: "running",
         },
       ]);

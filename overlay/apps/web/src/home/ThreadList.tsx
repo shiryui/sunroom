@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -18,19 +18,18 @@ import { useProjects } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import { textDirection } from "../textDirection";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { projectKeyOf } from "./projectOptions";
 import { ProjectTile, ThreadOrigin } from "./ThreadOrigin";
 
 export function useThreadOrigins() {
   const projects = useProjects();
   const { environments } = useEnvironments();
-  const projectByKey = new Map(
-    projects.map((project) => [`${project.environmentId}:${project.id}`, project]),
-  );
+  const projectByKey = new Map(projects.map((project) => [projectKeyOf(project), project]));
   const labelByEnvironment = new Map(
     environments.map((environment) => [environment.environmentId, environment.label]),
   );
   return (thread: EnvironmentThreadShell) => ({
-    project: projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null,
+    project: projectByKey.get(scopedProjectKey(thread)) ?? null,
     environmentLabel:
       environments.length > 1 ? (labelByEnvironment.get(thread.environmentId) ?? null) : null,
   });

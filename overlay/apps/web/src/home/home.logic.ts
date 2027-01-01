@@ -53,11 +53,14 @@ export function sortedByTime(
   direction: "oldestFirst" | "newestFirst",
 ) {
   const sign = direction === "oldestFirst" ? 1 : -1;
-  return threads.toSorted(
-    (left, right) =>
-      sign * (timeOf(timestamp(left)) - timeOf(timestamp(right))) ||
-      threadIdentity(left).localeCompare(threadIdentity(right)),
-  );
+  return threads
+    .map((thread) => ({ thread, time: timeOf(timestamp(thread)) }))
+    .toSorted(
+      (left, right) =>
+        sign * (left.time - right.time) ||
+        threadIdentity(left.thread).localeCompare(threadIdentity(right.thread)),
+    )
+    .map(({ thread }) => thread);
 }
 
 export function buildHomeSections(input: {

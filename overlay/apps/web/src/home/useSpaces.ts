@@ -5,14 +5,15 @@ import {
   useDelegatedUnderParent,
   useProjects,
   useServerConfigs,
-  useVisibleThreadShells,
+  useQuietThreadShells,
 } from "../state/entities";
 import { useConnectedEnvironmentIds } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
+import { isOpenProject } from "./projectOptions";
 import { buildSpaces } from "./spaces.logic";
 
 export function useSpaces() {
-  const threads = useVisibleThreadShells();
+  const threads = useQuietThreadShells();
   const anchors = useAtomValue(environmentThreadShells.spaceAnchorsAtom);
   const delegatedUnderParent = useDelegatedUnderParent();
   const now = `${useNowMinute()}:00.000Z`;
@@ -25,8 +26,7 @@ export function useSpaceProjects() {
   const configs = useServerConfigs();
   return projects.filter(
     (project) =>
-      project.archivedAt == null &&
-      connectedEnvironmentIds.includes(project.environmentId) &&
+      isOpenProject(project, connectedEnvironmentIds) &&
       configs.get(project.environmentId)?.settings.threadGroupsEnabled === true,
   );
 }

@@ -11,7 +11,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import {
   useAllEnvironmentShellsBootstrapped,
   useDelegatedUnderParent,
-  useVisibleThreadShells,
+  useQuietThreadShells,
 } from "../state/entities";
 import { usePrimaryEnvironment } from "../state/environments";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
@@ -69,7 +69,7 @@ function showCard(thread: EnvironmentThreadShell) {
 
 export function HomeScreen() {
   const gt = useGT();
-  const threads = useVisibleThreadShells();
+  const threads = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const originOf = useThreadOrigins();
   const primary = usePrimaryEnvironment();

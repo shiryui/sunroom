@@ -1,12 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { part, plural, T, useGT } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { ThreadGroupIcon } from "../components/ProjectFavicon";
 import { Checkbox } from "../components/ui/checkbox";
 import { cn } from "../lib/utils";
 import { textDirection } from "../textDirection";
+import { FilterSectionToggle } from "./FilterMenuRow";
 import { NO_SPACE, type SpaceFilter } from "./spaceFilter";
 import { useSpaces } from "./useSpaces";
 
@@ -75,7 +75,6 @@ export function SpaceFilterPicker({
     else next.add(key);
     onHideSpaces(next);
   };
-  const Chevron = expanded ? ChevronUpIcon : ChevronDownIcon;
 
   return (
     <div
@@ -84,19 +83,15 @@ export function SpaceFilterPicker({
         expanded ? "min-h-24" : "shrink-0",
       )}
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => setExpanded(!expanded)}
-        className="flex min-h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7 sm:text-sm"
-      >
-        <ThreadGroupIcon icon={undefined} className="size-4 shrink-0 text-muted-foreground" />
-        <span dir="auto" className="min-w-0 flex-1 truncate">
-          {summary}
-        </span>
-        <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
+      <FilterSectionToggle
+        icon={
+          <ThreadGroupIcon icon={undefined} className="size-4 shrink-0 text-muted-foreground" />
+        }
+        summary={summary}
+        expanded={expanded}
+        panelId={panelId}
+        onToggle={() => setExpanded(!expanded)}
+      />
       {expanded ? (
         <div
           id={panelId}

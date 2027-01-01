@@ -1,3 +1,4 @@
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -28,36 +29,26 @@ import { spaceDropProps } from "./chatDrop";
 import type { Space } from "./spaces.logic";
 import { ThreadRow, ThreadSection, useThreadOrigins } from "./ThreadList";
 import { useSpaceProjects, useSpaces } from "./useSpaces";
-import { useStartSpaceChat } from "./useStartSpaceChat";
+import { useStartDraft } from "./useStartDraft";
 
 function SpaceComposer({ space }: { space: Space }) {
   const gt = useGT();
-  const startChat = useStartSpaceChat();
+  const startDraft = useStartDraft();
   const available = useSpaceProjects();
   const { environments } = useEnvironments();
-  const originOf = useThreadOrigins();
   const [chosenKey, setChosenKey] = useState<string | null>(null);
-  const labels = projectOptions(available, environments);
-  const anyProject = available.map(
-    (project, index) => [projectKeyOf(project), { project, label: labels[index]!.label }] as const,
+  const projects = new Map(available.map((project) => [projectKeyOf(project), project]));
+  const labels = new Map(
+    projectOptions(available, environments).map(({ value, label }) => [value, label]),
   );
-  const usedProjects = [...space.members, ...space.anchors].flatMap((thread) => {
-    const key = `${thread.environmentId}:${thread.projectId}`;
-    const project = available.find(
-      (candidate) =>
-        candidate.id === thread.projectId && candidate.environmentId === thread.environmentId,
-    );
-    if (!project) return [];
-    const { environmentLabel } = originOf(thread);
-    const label = environmentLabel ? `${project.title} · ${environmentLabel}` : project.title;
-    return [[key, { project, label }] as const];
-  });
-  const options = new Map(
-    space.members.length === 0 ? [...usedProjects, ...anyProject] : usedProjects,
-  );
-  const [firstKey] = options.keys();
-  const key = chosenKey !== null && options.has(chosenKey) ? chosenKey : firstKey;
-  const target = key === undefined ? undefined : options.get(key);
+  const usedKeys = [...space.members, ...space.anchors]
+    .map(scopedProjectKey)
+    .filter((key) => projects.has(key));
+  const keys = [
+    ...new Set(space.members.length === 0 ? [...usedKeys, ...projects.keys()] : usedKeys),
+  ];
+  const key = chosenKey !== null && keys.includes(chosenKey) ? chosenKey : keys[0];
+  const target = key === undefined ? undefined : projects.get(key);
   const messageKey = `space:${space.group.id}`;
 
   return (
@@ -67,21 +58,25 @@ function SpaceComposer({ space }: { space: Space }) {
       canStart={target !== undefined}
       onStart={(text, files) => {
         if (!target) return;
-        void startChat(target.project, space.group, text, files).then((opened) => {
+        void startDraft(
+          scopeProjectRef(target.environmentId, target.id),
+          { group: space.group, prompt: text },
+          files,
+        ).then((opened) => {
           if (opened) clearMessage(messageKey);
         });
       }}
     >
-      {key !== undefined && options.size > 1 ? (
+      {key !== undefined && keys.length > 1 ? (
         <PagePicker
           label={gt`Project`}
           value={key}
-          items={[...options].map(([value, { label }]) => ({ value, label }))}
+          items={keys.map((value) => ({ value, label: labels.get(value) ?? value }))}
           onChange={setChosenKey}
         />
       ) : (
         <p className="truncate text-xs text-muted-foreground">
-          {target ? target.label : <T>This space’s machine is not connected.</T>}
+          {key !== undefined ? labels.get(key) : <T>This space’s machine is not connected.</T>}
         </p>
       )}
     </MessageBox>

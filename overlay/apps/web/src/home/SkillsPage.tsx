@@ -17,12 +17,9 @@ import { useProviderWorkspaceSnapshotRefresh } from "../components/chat/useProvi
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { SidebarInset } from "../components/ui/sidebar";
-import { toastManager } from "../components/ui/toast";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
-import { pickHomeProject } from "../homeDraft";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { cn } from "../lib/utils";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import {
@@ -33,16 +30,15 @@ import {
   resolveProjectDefaultProviderModelSelection,
 } from "../providerInstances";
 import { searchProviderSkills } from "../providerSkillSearch";
-import { useProjects, useServerConfigs, useVisibleThreadShells } from "../state/entities";
+import { useProjects, useServerConfigs } from "../state/entities";
 import {
   useConnectedEnvironmentIds,
   useEnvironmentProviders,
   useEnvironments,
-  usePrimaryEnvironment,
 } from "../state/environments";
 import "./home.css";
 import { PagePicker } from "./PagePicker";
-import { projectKeyOf, projectOptions } from "./projectOptions";
+import { isOpenProject, projectKeyOf, projectOptions } from "./projectOptions";
 import {
   closePanel,
   holdCard,
@@ -53,6 +49,8 @@ import {
   readPanelStart,
 } from "./skillPanelMotion";
 import { summarizeSkill } from "./skillSummary";
+import { useHomeProject } from "./useHomeProject";
+import { useStartDraft } from "./useStartDraft";
 
 type SkillGroup = "project" | "everywhere" | "plugins";
 
@@ -78,29 +76,24 @@ function newChatInstanceId(
 }
 
 function useStartSkillChat(project: EnvironmentProject, agent: ProviderInstanceEntry) {
-  const gt = useGT();
-  const startThread = useNewThreadHandler();
+  const startDraft = useStartDraft();
   return async (skill: ServerProviderSkill) => {
-    try {
-      const opened = await startThread(scopeProjectRef(project.environmentId, project.id), {
-        prompt: `$${skill.name} `,
-      });
-      if (opened === null) return;
-      const { getComposerDraft, setModelSelection } = useComposerDraftStore.getState();
-      const draft = getComposerDraft(opened.draftId);
-      if (draft?.activeProvider === agent.instanceId) return;
-      const model =
-        draft?.modelSelectionByProvider[agent.instanceId]?.model ??
-        getDefaultProviderInstanceModel([agent.snapshot], agent.instanceId);
-      if (model) {
-        setModelSelection(
-          opened.draftId,
-          { instanceId: agent.instanceId, model },
-          { replaceOptions: true },
-        );
-      }
-    } catch {
-      toastManager.add({ type: "error", title: gt`Couldn’t start a new chat` });
+    const opened = await startDraft(scopeProjectRef(project.environmentId, project.id), {
+      prompt: `$${skill.name} `,
+    });
+    if (opened === null) return;
+    const { getComposerDraft, setModelSelection } = useComposerDraftStore.getState();
+    const draft = getComposerDraft(opened.draftId);
+    if (draft?.activeProvider === agent.instanceId) return;
+    const model =
+      draft?.modelSelectionByProvider[agent.instanceId]?.model ??
+      getDefaultProviderInstanceModel([agent.snapshot], agent.instanceId);
+    if (model) {
+      setModelSelection(
+        opened.draftId,
+        { instanceId: agent.instanceId, model },
+        { replaceOptions: true },
+      );
     }
   };
 }
@@ -340,9 +333,7 @@ function SkillList({
 function SkillsBrowser() {
   const gt = useGT();
   const projects = useProjects();
-  const threads = useVisibleThreadShells();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
-  const primary = usePrimaryEnvironment();
   const { environments } = useEnvironments();
   const configs = useServerConfigs();
   const providersByEnvironment = useEnvironmentProviders();
@@ -350,13 +341,10 @@ function SkillsBrowser() {
   const [chosenAgentId, setChosenAgentId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  const available = projects.filter(
-    (project) =>
-      project.archivedAt == null && connectedEnvironmentIds.includes(project.environmentId),
-  );
+  const available = projects.filter((project) => isOpenProject(project, connectedEnvironmentIds));
+  const homeProject = useHomeProject(available);
   const project =
-    available.find((candidate) => projectKeyOf(candidate) === chosenProjectKey) ??
-    pickHomeProject({ projects: available, threads, connectedEnvironmentIds, primary });
+    available.find((candidate) => projectKeyOf(candidate) === chosenProjectKey) ?? homeProject;
   const config = project ? configs.get(project.environmentId) : undefined;
   const providers = project ? providersByEnvironment.get(project.environmentId) : undefined;
   if (project === null || config === undefined || providers === undefined) {

@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { Link, useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -13,10 +13,11 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { cn } from "../lib/utils";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
-import { useDelegatedUnderParent, useProjects, useVisibleThreadShells } from "../state/entities";
+import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { textDirection } from "../textDirection";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { buildHomeSections, waitingSince } from "./home.logic";
+import { projectKeyOf } from "./projectOptions";
 import { ReorderableProjects } from "./ReorderableProjects";
 import { RequestSummary } from "./RequestSummary";
 import { spaceDropProps } from "./chatDrop";
@@ -192,9 +193,6 @@ function SidebarSpaces() {
   );
 }
 
-const projectRefKey = (ref: { environmentId: string; projectId: string }) =>
-  `${ref.environmentId}:${ref.projectId}`;
-
 export function SidebarHomeSections({
   projectGroups,
   onlyShownProjectKey,
@@ -205,14 +203,14 @@ export function SidebarHomeSections({
   onShowOnlyProject: (projectKey: string | null) => void;
 }) {
   const gt = useGT();
-  const threads = useVisibleThreadShells();
+  const threads = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const now = `${useNowMinute()}:00.000Z`;
   const { needsYou } = buildHomeSections({ threads, delegatedUnderParent, now });
   const projectTitles = new Map(
-    useProjects().map((project) => [`${project.environmentId}:${project.id}`, project.title]),
+    useProjects().map((project) => [projectKeyOf(project), project.title]),
   );
-  const waitingProjects = new Set(needsYou.map(projectRefKey));
+  const waitingProjects = new Set(needsYou.map(scopedProjectKey));
   const closeMobileSidebar = useCloseMobileSidebar();
   const [showsAllProjects, setShowsAllProjects] = useState(false);
   const listedProjects = (projectGroups ?? []).filter(
@@ -233,7 +231,7 @@ export function SidebarHomeSections({
         {needsYou.length > 0 ? (
           <ul>
             {needsYou.map((thread) => {
-              const projectTitle = projectTitles.get(projectRefKey(thread));
+              const projectTitle = projectTitles.get(scopedProjectKey(thread));
               return (
                 <li key={`${thread.environmentId}:${thread.id}`}>
                   <Link
@@ -290,7 +288,7 @@ export function SidebarHomeSections({
             {(group) => {
               const isSelected = group.projectKey === onlyShownProjectKey;
               const isWaiting = group.memberProjectRefs.some((ref) =>
-                waitingProjects.has(projectRefKey(ref)),
+                waitingProjects.has(scopedProjectKey(ref)),
               );
               return (
                 <SidebarMenuButton

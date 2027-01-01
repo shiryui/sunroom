@@ -1,4 +1,4 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -6,6 +6,7 @@ import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   readEnvironmentThreadGroupsEnabled,
@@ -15,6 +16,7 @@ import {
 import { environmentSummaries } from "../state/presentation";
 import { sanitizeStringArray, useUiStateStore } from "../uiStateStore";
 import { sortedByTime } from "./home.logic";
+import { isOpenProject, projectKeyOf } from "./projectOptions";
 
 export const NO_SPACE = "no-space";
 
@@ -85,7 +87,7 @@ export function findShownProjectRefs(
       threads
         .filter((thread) => !isSpaceHidden(thread, filter))
         .map((thread) => [
-          `${thread.environmentId}:${thread.projectId}`,
+          scopedProjectKey(thread),
           scopeProjectRef(thread.environmentId, thread.projectId),
         ]),
     ).values(),
@@ -115,23 +117,23 @@ export function readNewChatSpace(viewed: Viewed): ThreadGroup | null {
   return shownSpaces.find((space) => space.id === viewed?.group?.id) ?? null;
 }
 
-export function readSpaceProjectRef(space: ThreadGroup, viewed: Viewed): ScopedProjectRef | null {
+function readSpaceProjectRef(space: ThreadGroup, viewed: Viewed): ScopedProjectRef | null {
   const connected = appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom);
-  const projects = readProjects().filter(
-    (project) =>
-      project.archivedAt == null &&
-      connected.includes(project.environmentId) &&
-      readEnvironmentThreadGroupsEnabled(project.environmentId),
+  const projectKeys = new Set(
+    readProjects()
+      .filter(
+        (project) =>
+          isOpenProject(project, connected) &&
+          readEnvironmentThreadGroupsEnabled(project.environmentId),
+      )
+      .map(projectKeyOf),
   );
   const members = sortedByTime(
     readShownMachineThreads().filter(
       (thread) =>
         thread.archivedAt === null &&
         thread.group?.id === space.id &&
-        projects.some(
-          (project) =>
-            project.id === thread.projectId && project.environmentId === thread.environmentId,
-        ),
+        projectKeys.has(scopedProjectKey(thread)),
     ),
     resolveThreadActivityTimestamp,
     "newestFirst",
@@ -142,4 +144,15 @@ export function readSpaceProjectRef(space: ThreadGroup, viewed: Viewed): ScopedP
         thread.projectId === viewed?.projectId && thread.environmentId === viewed.environmentId,
     ) ?? members[0];
   return target ? scopeProjectRef(target.environmentId, target.projectId) : null;
+}
+
+export function readNewChatTarget(
+  scopedProjectRef: ScopedProjectRef | null,
+  space: ThreadGroup | null,
+  viewed: Viewed,
+): [ScopedProjectRef, { group: ThreadGroup }?] | null {
+  const projectRef = scopedProjectRef ?? (space && readSpaceProjectRef(space, viewed));
+  if (!projectRef) return null;
+  const target = readNewThreadProjectRef(projectRef);
+  return space ? [target, { group: space }] : [target];
 }

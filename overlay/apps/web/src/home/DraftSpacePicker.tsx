@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { threadGroupName } from "@t3tools/client-runtime/state/thread-groups";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, CircleSlashIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
@@ -17,7 +16,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
 import {
   Menu,
   MenuItem,
@@ -29,12 +27,10 @@ import {
   MenuTrigger,
 } from "../components/ui/menu";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { randomUUID } from "../lib/utils";
 import { environmentThreadShells } from "../state/threads";
 import { textDirection } from "../textDirection";
-import { SpaceEmojiPicker } from "./SpaceEmojiPicker";
+import { NewSpaceFields, useNewSpace } from "./NewSpaceFields";
 import { NO_SPACE } from "./spaceFilter";
-import { findSpaceNamed } from "./spaces.logic";
 
 function setDraftSpace(draftId: DraftId, group: ThreadGroup | null) {
   const store = useComposerDraftStore.getState();
@@ -74,11 +70,7 @@ function NewSpaceDialog({
   onChoose: (space: ThreadGroup) => void;
   onClose: () => void;
 }) {
-  const gt = useGT();
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState<ThreadGroup["icon"]>();
-  const spaceName = threadGroupName(name);
-  const existing = findSpaceNamed(spaces, spaceName);
+  const { isNamed, existing, create, fields } = useNewSpace(spaces);
 
   return (
     <Dialog
@@ -92,8 +84,8 @@ function NewSpaceDialog({
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            if (spaceName === null) return;
-            onChoose(existing ?? { id: randomUUID(), name: spaceName, ...(icon ? { icon } : {}) });
+            const space = existing ?? create();
+            if (space) onChoose(space);
           }}
         >
           <DialogHeader>
@@ -106,29 +98,14 @@ function NewSpaceDialog({
           </DialogHeader>
           <DialogPanel>
             <div className="flex items-center gap-2">
-              <SpaceEmojiPicker
-                icon={icon}
-                onPick={setIcon}
-                trigger={<Button size="icon" variant="outline" />}
-                iconClassName="size-4"
-              />
-              <div className="min-w-0 flex-1">
-                <Input
-                  autoFocus
-                  aria-label={gt`Name of the new space`}
-                  placeholder={gt`Name a new space`}
-                  maxLength={80}
-                  value={name}
-                  onChange={(event) => setName(event.currentTarget.value)}
-                />
-              </div>
+              <NewSpaceFields fields={fields} className="min-w-0" autoFocus />
             </div>
           </DialogPanel>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={spaceName === null}>
+            <Button type="submit" disabled={!isNamed}>
               {existing ? <T>Use this space</T> : <T>Create space</T>}
             </Button>
           </DialogFooter>

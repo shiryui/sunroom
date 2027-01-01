@@ -6,6 +6,11 @@ type ProjectName = Pick<EnvironmentProject, "environmentId" | "id" | "title">;
 export const projectKeyOf = (project: Pick<ProjectName, "environmentId" | "id">) =>
   `${project.environmentId}:${project.id}`;
 
+export const isOpenProject = (
+  project: Pick<EnvironmentProject, "archivedAt" | "environmentId">,
+  connectedEnvironmentIds: ReadonlyArray<EnvironmentId>,
+) => project.archivedAt == null && connectedEnvironmentIds.includes(project.environmentId);
+
 export function projectOptions(
   projects: ReadonlyArray<ProjectName>,
   environments: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>,

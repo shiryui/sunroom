@@ -55,7 +55,7 @@ T3 Code only knows about a space through its chats, so Sunroom saves a new space
 | Path | What it is |
 | --- | --- |
 | `overlay/` | New files, in the folders they are copied to |
-| `changes.patch` | Edits to files T3 Code already has |
+| `changes.patch` | Edits to files T3 Code already has, except `routeTree.gen.ts`, which the build writes |
 | `look/` | Colours and chat row layout |
 | `setup.sh` | Downloads T3 Code, adds the changes and builds |
 | `checks/` | Checks that GitHub runs on every push and pull request |

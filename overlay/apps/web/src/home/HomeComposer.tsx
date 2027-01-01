@@ -4,36 +4,26 @@ import { SquarePenIcon } from "lucide-react";
 
 import { ProjectFavicon } from "../components/ProjectFavicon";
 import { Button } from "../components/ui/button";
-import { toastManager } from "../components/ui/toast";
-import { pickHomeProject } from "../homeDraft";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
-import { useProjects, useVisibleThreadShells } from "../state/entities";
-import { useConnectedEnvironmentIds, usePrimaryEnvironment } from "../state/environments";
-import { attachToDraft } from "./attachments";
+import { useProjects } from "../state/entities";
 import { clearMessage, MessageBox } from "./MessageBox";
+import { useHomeProject } from "./useHomeProject";
+import { useStartDraft } from "./useStartDraft";
 
 const HOME_MESSAGE = "home";
 
 function useStartChat() {
-  const gt = useGT();
-  const projects = useProjects();
-  const threads = useVisibleThreadShells();
-  const connectedEnvironmentIds = useConnectedEnvironmentIds();
-  const primary = usePrimaryEnvironment();
-  const startThread = useNewThreadHandler();
-  const project = pickHomeProject({ projects, threads, connectedEnvironmentIds, primary });
-  const start = async (prompt?: string, files: ReadonlyArray<File> = []) => {
+  const project = useHomeProject(useProjects());
+  const startDraft = useStartDraft();
+  const start = async (prompt?: string, files?: ReadonlyArray<File>) => {
     if (project === null) return;
     const projectRef = readNewThreadProjectRef(scopeProjectRef(project.environmentId, project.id));
-    try {
-      const opened = await startThread(projectRef, prompt === undefined ? undefined : { prompt });
-      if (opened === null) return;
-      attachToDraft(opened.draftId, files);
-      if (prompt !== undefined) clearMessage(HOME_MESSAGE);
-    } catch {
-      toastManager.add({ type: "error", title: gt`Couldn’t start a new chat` });
-    }
+    const opened = await startDraft(
+      projectRef,
+      prompt === undefined ? undefined : { prompt },
+      files,
+    );
+    if (opened && prompt !== undefined) clearMessage(HOME_MESSAGE);
   };
   return { project, start };
 }

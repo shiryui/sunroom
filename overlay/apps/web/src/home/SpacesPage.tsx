@@ -1,5 +1,4 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { threadGroupName } from "@t3tools/client-runtime/state/thread-groups";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -9,15 +8,12 @@ import { type ReactNode, useState } from "react";
 import { ThreadGroupIcon } from "../components/ProjectFavicon";
 import { RelativeTimeLabel } from "../components/sidebar/SidebarThreadRow";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { isElectron } from "../env";
-import { pickHomeProject } from "../homeDraft";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import { randomUUID } from "../lib/utils";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { useServerConfigs, useVisibleThreadShells } from "../state/entities";
+import { useServerConfigs } from "../state/entities";
 import {
   useConnectedEnvironmentIds,
   useEnvironments,
@@ -25,12 +21,13 @@ import {
 } from "../state/environments";
 import { textDirection } from "../textDirection";
 import "./home.css";
+import { NewSpaceFields, useNewSpace } from "./NewSpaceFields";
 import { PagePicker } from "./PagePicker";
-import { SpaceEmojiPicker } from "./SpaceEmojiPicker";
 import { spaceDropProps } from "./chatDrop";
 import { resolveSpaceHome, useSavedSpaceHome } from "./spaceHome";
-import { findSpaceNamed, type Space } from "./spaces.logic";
+import type { Space } from "./spaces.logic";
 import { useCreateSpace } from "./useCreateSpace";
+import { useHomeProject } from "./useHomeProject";
 import { useSpaceProjects, useSpaces } from "./useSpaces";
 
 function TurnOnSpaces({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
@@ -67,13 +64,9 @@ function NewSpaceForm({
   const navigate = useNavigate();
   const createSpace = useCreateSpace();
   const { environments } = useEnvironments();
-  const threads = useVisibleThreadShells();
-  const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const primary = usePrimaryEnvironment();
   const [savedHome, setSavedHome] = useSavedSpaceHome();
   const [saving, setSaving] = useState(false);
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState<ThreadGroup["icon"]>();
   const machines = environments.filter(({ environmentId }) =>
     projects.some((project) => project.environmentId === environmentId),
   );
@@ -83,15 +76,11 @@ function NewSpaceForm({
     primary?.environmentId ?? null,
     import.meta.env.VITE_HOME_SPACES_ON,
   );
-  const project = pickHomeProject({
-    projects: projects.filter((candidate) => candidate.environmentId === home?.environmentId),
-    threads,
-    connectedEnvironmentIds,
-    primary,
-  });
-  const spaceName = threadGroupName(name);
+  const project = useHomeProject(
+    projects.filter((candidate) => candidate.environmentId === home?.environmentId),
+  );
   const current = spaces.filter((space) => !space.isFinished).map(({ group }) => group);
-  const existing = findSpaceNamed(current, spaceName);
+  const { isNamed, existing, create, fields } = useNewSpace(current);
 
   const openSpace = (spaceId: string) => navigate({ to: "/spaces/$spaceId", params: { spaceId } });
   const saveSpace = async (space: ThreadGroup) => {
@@ -108,30 +97,17 @@ function NewSpaceForm({
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (spaceName === null || saving) return;
+        if (saving) return;
         if (existing) {
           void openSpace(existing.id);
           return;
         }
-        void saveSpace({ id: randomUUID(), name: spaceName, ...(icon ? { icon } : {}) });
+        const space = create();
+        if (space) void saveSpace(space);
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <SpaceEmojiPicker
-          icon={icon}
-          onPick={setIcon}
-          trigger={<Button size="icon" variant="outline" />}
-          iconClassName="size-4"
-        />
-        <div className="min-w-48 flex-1">
-          <Input
-            aria-label={gt`Name of the new space`}
-            placeholder={gt`Name a new space`}
-            maxLength={80}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
-          />
-        </div>
+        <NewSpaceFields fields={fields} className="min-w-48" />
         {home && machines.length > 1 ? (
           <PagePicker
             label={gt`Save new spaces on`}
@@ -148,7 +124,7 @@ function NewSpaceForm({
             }}
           />
         ) : null}
-        <Button type="submit" disabled={spaceName === null || saving}>
+        <Button type="submit" disabled={!isNamed || saving}>
           {existing ? <T>Open space</T> : <T>Create space</T>}
         </Button>
       </div>

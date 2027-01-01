@@ -54,6 +54,8 @@ import { SidebarHeaderIconButton } from "../components/sidebar/SidebarThreadHead
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
+const PROJECT_ROW_HEIGHT_SPACER = "ml-auto size-7 shrink-0 sm:size-6";
+
 const EMPTY_PROJECT_GROUP_MAP: ReadonlyMap<string, SidebarProjectSnapshot> = new Map();
 
 const NO_KEYS: readonly string[] = [];
@@ -80,10 +82,7 @@ export interface SidebarFilterMenuProps {
   readonly onOpenAddProject: () => void;
 }
 
-/**
- * Isolated sidebar project scope dropdown. Keeps transient open/search state and virtualized
- * list work out of `Sidebar` so opening or filtering never re-renders thread rows.
- */
+// see docs/adr/0001-sidebar-filter-menu.md
 export function SidebarFilterMenu({
   environments,
   excludedEnvironmentIds,
@@ -170,7 +169,7 @@ export function SidebarFilterMenu({
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const combobox = useVirtualizedCombobox();
-  // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
+  // see docs/adr/0001-sidebar-filter-menu.md
   const suppressNextScopeChangeRef = useRef(false);
 
   const baseKeys: readonly string[] = [
@@ -181,7 +180,6 @@ export function SidebarFilterMenu({
     ? new Map(scopeGroups.map((project) => [project.projectKey, project] as const))
     : EMPTY_PROJECT_GROUP_MAP;
 
-  // Pinning from a row keeps rows in place while the menu is open.
   const orderedKeys = useOrderWhileOpen(baseKeys, identityKey, hasPopupContent);
 
   const normalizedQuery = hasPopupContent ? menuState.query.trim().normalize("NFC") : "";
@@ -258,7 +256,7 @@ export function SidebarFilterMenu({
       }}
       value={null}
       onValueChange={(key: string | null, eventDetails) => {
-        // Canceling skips Base UI's commit, which would freeze the search query, and its close.
+        // see docs/adr/0001-sidebar-filter-menu.md
         eventDetails.cancel();
         if (suppressNextScopeChangeRef.current) {
           suppressNextScopeChangeRef.current = false;
@@ -290,7 +288,7 @@ export function SidebarFilterMenu({
       >
         <ListFilterIcon className="size-4" />
       </ComboboxTrigger>
-      {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
+      {/* see docs/adr/0001-sidebar-filter-menu.md */}
       <ComboboxPopup
         maxHeight="available"
         aria-label={gt`Projects`}
@@ -309,23 +307,22 @@ export function SidebarFilterMenu({
               return;
             }
             const scopeKey = combobox.getHighlightedKey();
-            const project = scopeKey ? projectGroupByScopeKey.get(scopeKey) : null;
-            // The thread pin shortcut pins the highlighted project here.
+            const highlightedProject = scopeKey ? projectGroupByScopeKey.get(scopeKey) : null;
             if (
-              project &&
-              canPinProjectGroup(project) &&
+              highlightedProject &&
+              canPinProjectGroup(highlightedProject) &&
               isProjectPinShortcut(event, keybindings)
             ) {
               event.preventDefault();
               event.stopPropagation();
-              toggleProjectGroupPin(project);
+              toggleProjectGroupPin(highlightedProject);
               return;
             }
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
               return;
             }
-            if (project) handleProjectSettings(event, project);
+            if (highlightedProject) handleProjectSettings(event, highlightedProject);
           }}
           onChange={(event) => {
             if (event.target.value) setProjectsExpanded(true);
@@ -457,8 +454,7 @@ export function SidebarFilterMenu({
                       }
                     />
                   ) : (
-                    // Keeps "All projects" as tall as the project rows.
-                    <span className="ml-auto size-7 shrink-0 sm:size-6" />
+                    <span className={PROJECT_ROW_HEIGHT_SPACER} />
                   )}
                 </ComboboxItem>
               );

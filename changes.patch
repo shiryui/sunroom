@@ -356,7 +356,7 @@ index f50ab05194..b39801ee45 100644
    readonly open: boolean;
    readonly query: string;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f..c190538e22 100644
+index 51e109708f..fdb0a52637 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -52,7 +52,7 @@ import {
@@ -1211,6 +1211,15 @@ index 51e109708f..c190538e22 100644
    const operableEnvironments = useEnvironmentsWithScope(
      connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
      AuthOrchestrationOperateScope,
+@@ -2929,7 +3047,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               expectedGroup: activeThread.group ?? null,
+             },
+           }),
+-          gt`Failed to update the thread group`,
++          gt`Failed to update the space`,
+         );
+       }
+     })();
 @@ -3745,6 +3863,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      projectGroups.length,
    );
@@ -1587,7 +1596,7 @@ index 51e109708f..c190538e22 100644
      </SidebarFolderDrop>
    );
 diff --git a/apps/web/src/components/ThreadGroupDialog.tsx b/apps/web/src/components/ThreadGroupDialog.tsx
-index 8db928ec9c..f9d61b585c 100644
+index 8db928ec9c..8a9441a743 100644
 --- a/apps/web/src/components/ThreadGroupDialog.tsx
 +++ b/apps/web/src/components/ThreadGroupDialog.tsx
 @@ -3,6 +3,7 @@ import { randomUUID } from "../lib/utils";
@@ -1622,6 +1631,47 @@ index 8db928ec9c..f9d61b585c 100644
        ),
      );
      const failed = changes.flatMap(({ thread }, index) => {
+@@ -279,7 +286,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+   };
+ 
+   const title =
+-    request.kind === "rename" ? gt`Edit group` : removing ? gt`Ungroup threads` : gt`Add to group`;
++    request.kind === "rename" ? gt`Edit space` : removing ? gt`Delete space` : gt`Add to space`;
+   const submit = () => {
+     if (busy) return;
+     if (removing) return void apply(null);
+@@ -318,7 +325,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+               </DialogDescription>
+             ) : request.kind === "rename" ? (
+               <DialogDescription>
+-                <T>Change the group's name, icon, and color.</T>
++                <T>Change the space's name, icon, and color.</T>
+               </DialogDescription>
+             ) : null}
+           </DialogHeader>
+@@ -336,9 +343,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+               </Suspense>
+             ) : removing ? null : (
+               <Input
+-                aria-label={gt`Group name`}
++                aria-label={gt`Space name`}
+                 autoFocus
+-                placeholder={gt`Group name`}
++                placeholder={gt`Space name`}
+                 value={name}
+                 maxLength={80}
+                 onChange={(event) => setName(event.target.value)}
+@@ -384,8 +391,8 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+                 : request.kind === "rename"
+                   ? gt`Save`
+                   : namedGroup
+-                    ? gt`Add to group`
+-                    : gt`Create group`}
++                    ? gt`Add to space`
++                    : gt`Create space`}
+             </Button>
+           </DialogFooter>
+         </form>
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
 index 6e7a630fda..22a88d10a4 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
@@ -1821,6 +1871,19 @@ index 2e9d2f6a39..5c531e300a 100644
        )}
      </div>
    );
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.tsx b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+index 5f0f1b5f39..88c87a49d5 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+@@ -132,7 +132,7 @@ function ThreadGroupsRow() {
+       serverScoped
+       {...searchableSetting("thread-groups")}
+       settingKeys={["threadGroupsEnabled"]}
+-      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
++      description={gt`In the sidebar, choose Add to space… or Move to space… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
+       control={
+         <ScopedSwitch
+           settingKeys={["threadGroupsEnabled"]}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index 8999090de9..66fc621c74 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
@@ -2560,7 +2623,7 @@ index 9c1e0b62b7..7921f1b51d 100644
          {showEnvironmentFilter ? (
            <SidebarEnvironmentFilter
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 9fe3b4e18a..68fdae17d4 100644
+index 9fe3b4e18a..15c731df8e 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -86,6 +86,7 @@ interface Outline {
@@ -2622,6 +2685,76 @@ index 9fe3b4e18a..68fdae17d4 100644
      ),
    };
  }
+@@ -479,7 +499,7 @@ export function SidebarThreadGroup(props: {
+                 data-sidebar-action-for={id}
+                 size="icon-xs"
+                 variant="ghost-muted"
+-                aria-label={gt`Group actions for ${{ name: group.name }}`}
++                aria-label={gt`Space actions for ${{ name: group.name }}`}
+               />
+             }
+           >
+@@ -502,7 +522,7 @@ export function SidebarThreadGroup(props: {
+             <MenuSub>
+               <MenuSubTrigger>
+                 <SquarePenIcon />
+-                <T>New thread in group</T>
++                <T>New thread in space</T>
+               </MenuSubTrigger>
+               <MenuSubPopup>
+                 {destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
+@@ -525,24 +545,24 @@ export function SidebarThreadGroup(props: {
+               }}
+             >
+               <SquarePenIcon />
+-              <T>New thread in group</T>
++              <T>New thread in space</T>
+             </MenuItem>
+           )}
+           <MenuSeparator />
+           {threadGroupPinnable(section) ? (
+             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
+               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}
+-              {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
++              {section === "pinned" ? <T>Unpin space</T> : <T>Pin space</T>}
+             </MenuItem>
+           ) : null}
+           <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
+             {settled ? <Undo2Icon /> : <CircleCheckIcon />}
+-            {settled ? <T>Reopen group</T> : <T>Settle group</T>}
++            {settled ? <T>Reopen space</T> : <T>Settle space</T>}
+           </MenuItem>
+           {snoozed ? (
+             <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
+               <AlarmClockOffIcon />
+-              <T>Wake group</T>
++              <T>Wake space</T>
+             </MenuItem>
+           ) : (
+             <MenuSub>
+@@ -552,7 +572,7 @@ export function SidebarThreadGroup(props: {
+                 }
+               >
+                 <ClockIcon />
+-                <T>Snooze group</T>
++                <T>Snooze space</T>
+               </MenuSubTrigger>
+               <MenuSubPopup>
+                 {presets.map((preset) => (
+@@ -588,11 +608,11 @@ export function SidebarThreadGroup(props: {
+           <MenuSeparator />
+           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
+             <PencilIcon />
+-            <T>Edit group</T>
++            <T>Edit space</T>
+           </MenuItem>
+           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("dissolve")}>
+             <UngroupIcon />
+-            <T>Ungroup threads</T>
++            <T>Delete space</T>
+           </MenuItem>
+         </MenuPopup>
+       </Menu>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 index c0100efffe..3f1af358d2 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
@@ -2663,6 +2796,103 @@ index 2c4b7a7b3e..45ba6cd0dc 100644
      filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
    return { pendingKey, hiddenThread: hiddenByScope ? thread : null };
  }
+diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
+index 9308386e8b..4284b67bd5 100644
+--- a/apps/web/src/components/threadActionMenu.logic.test.ts
++++ b/apps/web/src/components/threadActionMenu.logic.test.ts
+@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
+ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+ 
+ import {
++  buildGroupMenuItems,
+   buildSidebarThreadMenuItems,
+   buildThreadActionMenuItems,
+   type ThreadActionMenuState,
+@@ -115,3 +116,34 @@ describe("buildSidebarThreadMenuItems", () => {
+     ]);
+   });
+ });
++
++describe("space wording", () => {
++  const launch = { id: "launch", name: "Site launch" };
++  const labels = (list: ReadonlyArray<ContextMenuItem>): string[] =>
++    list.flatMap((item) => [item.label, ...labels(item.children ?? [])]);
++
++  it.each([
++    { grouped: false, groups: [], expected: ["Add to space…"] },
++    {
++      grouped: false,
++      groups: [launch],
++      expected: ["Add to space", "Site launch", "New space…"],
++    },
++    { grouped: true, groups: [], expected: ["Move to space…", "Remove from space"] },
++    {
++      grouped: true,
++      groups: [launch],
++      expected: ["Move to space", "Site launch", "New space…", "Remove from space"],
++    },
++  ])("names spaces with $groups.length to join (in one: $grouped)", (scenario) => {
++    expect(labels(buildGroupMenuItems(scenario))).toEqual(scenario.expected);
++  });
++
++  it.each([
++    { grouped: false, expected: ["Add to space…"] },
++    { grouped: true, expected: ["Move to space…", "Remove from space"] },
++  ])("names spaces in a chat's own menu (in one: $grouped)", ({ grouped, expected }) => {
++    const items = labels(buildThreadActionMenuItems({ ...baseState, grouped }));
++    expect(items.filter((label) => /group|space/i.test(label))).toEqual(expected);
++  });
++});
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 3a8301a9fd..8e7d6cedbb 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -222,13 +222,13 @@ export function buildGroupMenuItems(
+     groups.length === 0
+       ? {
+           id: "group",
+-          label: grouped ? resolve(msg("Move to group…")) : resolve(msg("Add to group…")),
++          label: grouped ? resolve(msg("Move to space…")) : resolve(msg("Add to space…")),
+           icon: "list-tree",
+           ...lock,
+         }
+       : {
+           id: "groups",
+-          label: grouped ? resolve(msg("Move to group")) : resolve(msg("Add to group")),
++          label: grouped ? resolve(msg("Move to space")) : resolve(msg("Add to space")),
+           icon: "list-tree",
+           ...lock,
+           children: [
+@@ -237,14 +237,14 @@ export function buildGroupMenuItems(
+               label: group.name,
+               ...lock,
+             })),
+-            { id: "group", label: resolve(msg("New group…")), separatorBefore: true, ...lock },
++            { id: "group", label: resolve(msg("New space…")), separatorBefore: true, ...lock },
+           ],
+         },
+     ...(grouped
+       ? [
+           {
+             id: "ungroup" as const,
+-            label: resolve(msg("Remove from group")),
++            label: resolve(msg("Remove from space")),
+             icon: "ungroup",
+             ...lock,
+           },
+@@ -423,10 +423,10 @@ export function buildSidebarThreadMenuItems(
+       ? [
+           {
+             id: "group" as const,
+-            label: state.grouped ? resolve(msg("Move to group…")) : resolve(msg("Add to group…")),
++            label: state.grouped ? resolve(msg("Move to space…")) : resolve(msg("Add to space…")),
+           },
+           ...(state.grouped
+-            ? [{ id: "ungroup" as const, label: resolve(msg("Remove from group")) }]
++            ? [{ id: "ungroup" as const, label: resolve(msg("Remove from space")) }]
+             : []),
+         ]
+       : []),
 diff --git a/apps/web/src/components/ui/checkbox.tsx b/apps/web/src/components/ui/checkbox.tsx
 index 98d011c21a..f3571f9df4 100644
 --- a/apps/web/src/components/ui/checkbox.tsx
@@ -2833,6 +3063,21 @@ index d333111574..1ad926a3a8 100644
    });
  
    it("dedupes stale project rows before logical grouping", () => {
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 246afda850..3bc7bc8269 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -1080,8 +1080,8 @@ export function useThreadActions() {
+   const requestThreadGroupUnpinConfirmation = (groupName: string) =>
+     requestUnpinConfirmation(
+       [
+-        m(msg`Unpin group "${{ name: groupName }}"?`),
+-        m(msg("This will move the group's threads out of your pinned section.")),
++        m(msg`Unpin space "${{ name: groupName }}"?`),
++        m(msg("This will move the space's threads out of your pinned section.")),
+       ].join("\n"),
+     );
+ 
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
 index 318598b516..f68e1d2553 100644
 --- a/apps/web/src/index.css

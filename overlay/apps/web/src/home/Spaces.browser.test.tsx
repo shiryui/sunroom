@@ -216,6 +216,27 @@ it("gathers a space's chats and answers one from there", async () => {
   );
 });
 
+it("calls a space a space in its heading menu and edit window", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment(spaceThreads(), options);
+  await using _app = await openApp("/");
+
+  await userEvent.click(
+    page.getByRole("button", { name: "Space actions for Site launch" }).first(),
+  );
+  const menu = page.getByRole("menu");
+  await expect.element(menu.getByRole("menuitem", { name: "Edit space" })).toBeVisible();
+  await expect.element(menu.getByRole("menuitem", { name: "Delete space" })).toBeVisible();
+  await expect.element(menu.getByText(/group/i)).not.toBeInTheDocument();
+
+  await userEvent.click(menu.getByRole("menuitem", { name: "Edit space" }));
+  const dialog = page.getByRole("dialog", { name: "Edit space" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByText(/group/i)).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
 it("counts what is in each sidebar section", async () => {
   await page.viewport(1280, 900);
   using _environment = installFakeEnvironment(spaceThreads(), options);
@@ -513,7 +534,7 @@ it("keeps the chats when a space that has some is deleted", async () => {
   await using _app = await openApp("/spaces/garden");
 
   await userEvent.click(page.getByRole("button", { name: "Delete space" }));
-  await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Ungroup threads" }));
+  await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Delete space" }));
   await vi.waitFor(() =>
     expect(dispatchedCommands().filter(({ type }) => type !== "thread.visit")).toEqual(
       expect.arrayContaining([

@@ -2840,7 +2840,7 @@ index 9fe3b4e18a..15c731df8e 100644
          </MenuPopup>
        </Menu>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index c0100efffe..7f9a77364f 100644
+index c0100efffe..f74ac3b62a 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -105,6 +105,7 @@ import {
@@ -2851,7 +2851,23 @@ index c0100efffe..7f9a77364f 100644
  import {
    hasUnseenCompletion,
    resolveThreadListRowStatus,
-@@ -847,30 +848,54 @@ export function resolveSidebarThreadStatus(
+@@ -725,7 +726,14 @@ export function TopStatusIcon(props: {
+   const Icon = TOP_STATUS_ICONS[props.icon];
+   // Icons center on the line box; Inter's caps sit half a pixel above its middle.
+   return (
+-    <Icon aria-hidden className={cn("size-3.5 shrink-0 -translate-y-[0.5px]", props.className)} />
++    <Icon
++      aria-hidden
++      className={cn(
++        "size-3.5 shrink-0 -translate-y-[0.5px]",
++        props.icon === "working" && "motion-safe:animate-status-spin",
++        props.className,
++      )}
++    />
+   );
+ }
+ 
+@@ -847,30 +855,54 @@ export function resolveSidebarThreadStatus(
    return { status, topStatus, isWoke, isUnread };
  }
  
@@ -2909,7 +2925,7 @@ index c0100efffe..7f9a77364f 100644
      </span>
    );
  }
-@@ -1649,7 +1674,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1649,7 +1681,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    const statusNode = pendingSync ? (
      <PendingSyncLabel />
    ) : topStatus ? (
@@ -2923,7 +2939,7 @@ index c0100efffe..7f9a77364f 100644
    ) : null;
    const itemNode = (token: SidebarRowToken): ReactNode => {
      switch (token.id) {
-@@ -1821,7 +1851,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1821,7 +1858,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        ? {
            lines: {
              top: [],
@@ -2934,7 +2950,7 @@ index c0100efffe..7f9a77364f 100644
              bottom: underTitleLine,
            },
            titleLine: "middle",
-@@ -2059,15 +2091,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2059,15 +2098,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </span>
                    ) : (inFolder || isWokeStatus) && topStatus ? (
                      // Folder rows have no status line, so the status takes the time slot.
@@ -3266,10 +3282,18 @@ index 246afda850..3bc7bc8269 100644
      );
  
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 318598b516..f68e1d2553 100644
+index 318598b516..772a4af1da 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -456,6 +456,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -265,6 +265,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+      compositor updates discrete frames instead of every vsync. */
+   --animate-status-pulse: status-pulse 2s infinite;
+   --animate-status-ping: status-ping 2s infinite;
++  --animate-status-spin: spin 6s linear infinite;
+   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
+      The row alternates two identical keyframes so each stash restarts it without a remount. */
+   --animate-stash-pulse-row: stash-pulse-row 1400ms;
+@@ -456,6 +457,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    }
  }
  

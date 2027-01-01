@@ -1656,6 +1656,41 @@ it("times a running job on every row, then keeps its total until the chat is ope
   }
 });
 
+const spinTimings = (title: string) =>
+  chatRow(title)
+    .element()
+    .getAnimations({ subtree: true })
+    .filter((animation) => animation instanceof CSSAnimation && animation.animationName === "spin")
+    .map((animation) => {
+      const { duration, easing, iterations } = animation.effect!.getTiming();
+      const frameEasing = (animation.effect as KeyframeEffect).getKeyframes()[0]!.easing;
+      return { duration, easing, iterations, frameEasing };
+    });
+
+it("turns the working icon slowly and smoothly and keeps the finished one still", async () => {
+  using _clock = fixedClock();
+  await page.viewport(1280, 900);
+  using _running = installFakeEnvironment(timedChats("running"), options);
+  await using _app = await openApp("/");
+  const workingShelf = page.getByRole("button", { name: /^Working/ });
+  await expect.element(workingShelf).toBeVisible();
+  if (workingShelf.element().getAttribute("aria-expanded") !== "true") {
+    await userEvent.click(workingShelf);
+  }
+  for (const title of ["Chat in a space", "Chat outside"]) {
+    await expect.element(chatRow(title)).toHaveAccessibleName(/Working/);
+    expect(spinTimings(title)).toEqual([
+      { duration: 6000, easing: "linear", iterations: Infinity, frameEasing: "linear" },
+    ]);
+  }
+
+  using _finished = installFakeEnvironment(timedChats("finished"), options);
+  for (const title of ["Chat in a space", "Chat outside"]) {
+    await expect.element(chatRow(title)).toHaveAccessibleName(/Done/);
+    expect(spinTimings(title)).toEqual([]);
+  }
+});
+
 it("shows only the check when the job's start was never seen", async () => {
   using _clock = fixedClock();
   await page.viewport(1280, 900);

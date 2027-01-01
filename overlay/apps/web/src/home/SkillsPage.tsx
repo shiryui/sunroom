@@ -1,8 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import {
-  resolveProviderSkillsForCwd,
-  resolveProviderSkillSourceKind,
-} from "@t3tools/client-runtime/providerSkills";
+import { resolveProviderSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -10,7 +7,7 @@ import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { part, plural, T, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { useProviderWorkspaceSnapshotRefresh } from "../components/chat/useProviderWorkspaceSnapshotRefresh";
@@ -38,6 +35,7 @@ import {
 } from "../state/environments";
 import "./home.css";
 import { PagePicker } from "./PagePicker";
+import { PluginSection } from "./PluginSection";
 import { isOpenProject, projectKeyOf, projectOptions } from "./projectOptions";
 import {
   closePanel,
@@ -48,19 +46,10 @@ import {
   readCardTop,
   readPanelStart,
 } from "./skillPanelMotion";
+import { groupSkillsBySource, skillCardName } from "./skillSource";
 import { summarizeSkill } from "./skillSummary";
 import { useHomeProject } from "./useHomeProject";
 import { useStartDraft } from "./useStartDraft";
-
-type SkillGroup = "project" | "everywhere" | "plugins";
-
-const SKILL_GROUPS = ["project", "everywhere", "plugins"] as const satisfies SkillGroup[];
-
-function skillGroupOf(skill: ServerProviderSkill): SkillGroup {
-  if (skill.name.includes(":")) return "plugins";
-  const source = resolveProviderSkillSourceKind(skill);
-  return source === "project" || source === "repo" ? "project" : "everywhere";
-}
 
 function newChatInstanceId(
   settings: ServerSettings,
@@ -151,7 +140,12 @@ function useSkillPanels() {
 
   const phaseOf = (path: string): PanelPhase =>
     openPath === path ? "open" : closingPaths.includes(path) ? "closing" : "closed";
-  return { phaseOf, toggle };
+  const forget = (skills: ReadonlyArray<ServerProviderSkill>) => {
+    const paths = new Set(skills.map((skill) => skill.path));
+    setOpenPath((path) => (path !== null && paths.has(path) ? null : path));
+    setClosingPaths((closing) => closing.filter((path) => !paths.has(path)));
+  };
+  return { phaseOf, toggle, forget };
 }
 
 function SkillCard({
@@ -170,7 +164,7 @@ function SkillCard({
   const panelId = useId();
   const isOpen = phase === "open";
   const hasPanel = phase !== "closed";
-  const name = formatProviderSkillDisplayName(skill);
+  const name = skillCardName(skill);
   const summary = skill.shortDescription ?? skill.description;
   return (
     <li ref={itemRef} data-skill-path={skill.path} className="contents">
@@ -250,6 +244,34 @@ function SkillCard({
   );
 }
 
+function SkillSection({
+  title,
+  count,
+  hasStickyTitle = false,
+  children,
+}: {
+  title: string;
+  count: number;
+  hasStickyTitle?: boolean;
+  children: ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <section aria-label={title} className="mt-4 flex flex-col gap-4">
+      <h2
+        className={cn(
+          "flex items-baseline gap-3 border-b border-border py-3",
+          hasStickyTitle && "sticky top-0 z-10 bg-background surface-grain",
+        )}
+      >
+        <span className="home-greeting min-w-0 truncate text-3xl">{title}</span>
+        <span className="text-sm text-muted-foreground tabular-nums">{count}</span>
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 function SkillList({
   project,
   agent,
@@ -271,17 +293,13 @@ function SkillList({
     resolveProviderSkillsForCwd(agent.snapshot, project.workspaceRoot),
     query,
   );
-  const skills =
-    query.trim() === ""
-      ? matches.toSorted((left, right) =>
-          formatProviderSkillDisplayName(left).localeCompare(formatProviderSkillDisplayName(right)),
-        )
-      : matches;
-  const titles: Record<SkillGroup, string> = {
-    project: gt`Only in ${{ project: project.title }}`,
-    everywhere: gt`In every project`,
-    plugins: gt`From plugins`,
-  };
+  const isSearching = query.trim() !== "";
+  const skills = !isSearching
+    ? matches.toSorted((left, right) =>
+        formatProviderSkillDisplayName(left).localeCompare(formatProviderSkillDisplayName(right)),
+      )
+    : matches;
+  const { project: projectSkills, everywhere, plugins } = groupSkillsBySource(skills);
   const status = scanning
     ? gt`Looking for skills…`
     : skills.length > 0
@@ -292,40 +310,59 @@ function SkillList({
             other: part`${{ count: skills.length }} skills. Pick one to read more.`,
           },
         )}`
-      : query.trim() === ""
+      : !isSearching
         ? gt`${{ agent: agent.displayName }} has no skills here.`
         : gt`No skills match your search.`;
+
+  const cards = (shown: ReadonlyArray<ServerProviderSkill>) => (
+    <ul className="-mb-3 grid grid-flow-dense gap-x-3 @2xl/skills:grid-cols-2 @5xl/skills:grid-cols-3">
+      {shown.map((skill) => (
+        <SkillCard
+          key={`${skill.name}:${skill.path}`}
+          skill={skill}
+          phase={panels.phaseOf(skill.path)}
+          onToggle={(item) => panels.toggle(item, skill.path)}
+          onStart={() => {
+            void start(skill);
+          }}
+        />
+      ))}
+    </ul>
+  );
 
   return (
     <>
       <p role="status" className="text-sm text-muted-foreground">
         {status}
       </p>
-      {SKILL_GROUPS.map((group) => {
-        const grouped = skills.filter((skill) => skillGroupOf(skill) === group);
-        if (grouped.length === 0) return null;
-        return (
-          <section key={group} aria-label={titles[group]} className="mt-4 flex flex-col gap-4">
-            <h2 className="sticky top-0 z-10 flex items-baseline gap-3 border-b border-border bg-background surface-grain py-3">
-              <span className="home-greeting min-w-0 truncate text-3xl">{titles[group]}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">{grouped.length}</span>
-            </h2>
-            <ul className="-mb-3 grid grid-flow-dense gap-x-3 @2xl/skills:grid-cols-2 @5xl/skills:grid-cols-3">
-              {grouped.map((skill) => (
-                <SkillCard
-                  key={`${skill.name}:${skill.path}`}
-                  skill={skill}
-                  phase={panels.phaseOf(skill.path)}
-                  onToggle={(item) => panels.toggle(item, skill.path)}
-                  onStart={() => {
-                    void start(skill);
-                  }}
-                />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      <SkillSection
+        title={gt`Only in ${{ project: project.title }}`}
+        count={projectSkills.length}
+        hasStickyTitle
+      >
+        {cards(projectSkills)}
+      </SkillSection>
+      <SkillSection title={gt`In every project`} count={everywhere.length} hasStickyTitle>
+        {cards(everywhere)}
+      </SkillSection>
+      <SkillSection
+        title={gt`From plugins`}
+        count={plugins.reduce((total, [, grouped]) => total + grouped.length, 0)}
+      >
+        <div className="-mt-4 flex flex-col">
+          {plugins.map(([plugin, grouped]) => (
+            <PluginSection
+              key={plugin}
+              plugin={plugin}
+              count={grouped.length}
+              isSearching={isSearching}
+              onFold={() => panels.forget(grouped)}
+            >
+              {cards(grouped)}
+            </PluginSection>
+          ))}
+        </div>
+      </SkillSection>
     </>
   );
 }

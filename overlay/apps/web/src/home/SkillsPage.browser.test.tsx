@@ -66,6 +66,10 @@ const cards = () =>
     .elements()
     .map((card) => card.querySelector("span span")?.textContent);
 
+const pluginHeading = (plugin: string) =>
+  page.getByRole("heading", { name: new RegExp(`^${plugin}`) });
+const pluginButton = (plugin: string) => pluginHeading(plugin).getByRole("button");
+
 it("lists each project's skills in groups and searches them", async () => {
   await page.viewport(1280, 900);
   const docs = ProjectId.make("project-docs");
@@ -95,10 +99,8 @@ it("lists each project's skills in groups and searches them", async () => {
         .getByText("Draws a chart from a table"),
     )
     .toBeVisible();
-  await expect
-    .element(page.getByRole("region", { name: "From plugins" }).getByText("Reviews a design"))
-    .toBeVisible();
-  expect(cards()).toHaveLength(3);
+  await expect.element(pluginHeading("design")).toBeVisible();
+  expect(cards()).toHaveLength(2);
 
   const search = page.getByRole("searchbox", { name: "Search skills" });
   await userEvent.type(search, "chart");
@@ -310,4 +312,71 @@ it("says when the agent has no skills", async () => {
   });
   await using _app = await openApp("/skills");
   await expect.element(page.getByText("Claude has no skills here.")).toBeVisible();
+});
+
+it("folds each plugin's skills under its own name and remembers which ones are open", async () => {
+  await page.viewport(1280, 900);
+  localStorage.removeItem("t3code:home:skills-open-plugins");
+  using _environment = installSkills([
+    skill("pstack:bro", "Says it plainly", "user"),
+    skill("ecc:aside", "Answers a side question", "user"),
+    skill("ecc:plan", "Plans a change", "user"),
+  ]);
+  {
+    await using _app = await openApp("/skills");
+    await expect.element(pluginButton("ecc")).toHaveAttribute("aria-expanded", "false");
+    await expect.element(pluginButton("pstack")).toHaveAttribute("aria-expanded", "false");
+    expect(cards()).toEqual([]);
+
+    await userEvent.click(pluginButton("ecc"));
+    await vi.waitFor(() => expect(cards()).toEqual(["aside", "plan"]));
+    await userEvent.click(card("plan"));
+    await expect.element(page.getByRole("region", { name: "plan" })).toBeVisible();
+
+    await userEvent.click(pluginButton("ecc"));
+    expect(cards()).toEqual([]);
+    await userEvent.click(pluginButton("ecc"));
+    await vi.waitFor(() => expect(cards()).toEqual(["aside", "plan"]));
+    await expect.element(page.getByRole("region", { name: "plan" })).not.toBeInTheDocument();
+  }
+
+  await using _reopened = await openApp("/skills");
+  await expect.element(pluginButton("ecc")).toHaveAttribute("aria-expanded", "true");
+  await expect.element(pluginButton("pstack")).toHaveAttribute("aria-expanded", "false");
+});
+
+it("shows matches inside folded plugins while searching, then folds them again", async () => {
+  await page.viewport(1280, 900);
+  localStorage.removeItem("t3code:home:skills-open-plugins");
+  using _environment = installSkills([
+    skill("pstack:bro", "Says it plainly", "user"),
+    skill("ecc:plan", "Arranges a change", "user"),
+  ]);
+  await using _app = await openApp("/skills");
+  const search = page.getByRole("searchbox", { name: "Search skills" });
+  await userEvent.type(search, "plainly");
+  await vi.waitFor(() => expect(cards()).toEqual(["bro"]));
+  await expect.element(pluginHeading("ecc")).not.toBeInTheDocument();
+
+  await userEvent.clear(search);
+  await expect.element(pluginButton("pstack")).toHaveAttribute("aria-expanded", "false");
+  expect(cards()).toEqual([]);
+});
+
+it("keeps a long plugin's name on screen and stays beside it after folding", async () => {
+  await page.viewport(1280, 900);
+  localStorage.setItem("t3code:home:skills-open-plugins", JSON.stringify(["ecc"]));
+  using _environment = installSkills([
+    ...Array.from({ length: 90 }, (_, index) => skill(`ecc:skill-${index}`, "One of many", "user")),
+    skill("pstack:bro", "Says it plainly", "user"),
+  ]);
+  await using _app = await openApp("/skills");
+  await expect.element(card("skill-89")).toBeInTheDocument();
+  card("skill-60").element().scrollIntoView({ block: "center" });
+  await expect.element(pluginButton("ecc")).toBeInViewport();
+
+  await userEvent.click(pluginButton("ecc"));
+  await expect.element(pluginButton("ecc")).toHaveAttribute("aria-expanded", "false");
+  await expect.element(pluginButton("ecc")).toBeInViewport();
+  await expect.element(pluginButton("pstack")).toBeInViewport();
 });

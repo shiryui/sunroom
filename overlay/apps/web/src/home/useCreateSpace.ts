@@ -14,15 +14,18 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
-export function useCreateSpace() {
-  const gt = useGT();
+export function useSaveSpaceAnchor() {
   const configs = useServerConfigs();
   const providersByEnvironment = useEnvironmentProviders();
-  const dispatch = useOrchestrationCommand(orchestrationEnvironment.v2.dispatchCommand);
-  const setAutoSettle = useOrchestrationCommand(threadEnvironment.setAutoSettle);
-  const deleteThread = useOrchestrationCommand(threadEnvironment.delete);
+  const dispatch = useOrchestrationCommand(orchestrationEnvironment.v2.dispatchCommand, {
+    reportFailure: false,
+  });
+  const setAutoSettle = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
+    reportFailure: false,
+  });
+  const deleteThread = useOrchestrationCommand(threadEnvironment.delete, { reportFailure: false });
 
-  const saveAnchor = async (project: EnvironmentProject, group: ThreadGroup) => {
+  return async (project: EnvironmentProject, group: ThreadGroup) => {
     const { environmentId } = project;
     const config = configs.get(environmentId);
     const providers = providersByEnvironment.get(environmentId);
@@ -58,7 +61,11 @@ export function useCreateSpace() {
     await deleteThread({ environmentId, input: { threadId, onlyIfUnused: true } });
     return false;
   };
+}
 
+export function useCreateSpace() {
+  const gt = useGT();
+  const saveAnchor = useSaveSpaceAnchor();
   return async (project: EnvironmentProject, group: ThreadGroup) => {
     const saved = await saveAnchor(project, group);
     if (!saved) {

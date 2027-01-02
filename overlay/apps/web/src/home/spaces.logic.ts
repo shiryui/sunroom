@@ -29,6 +29,15 @@ export function findSpaceNamed(
 
 const isSettled = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
 
+export function spacesAtRisk(spaces: ReadonlyArray<Pick<Space, "group" | "anchors">>) {
+  return {
+    withoutAnchor: spaces.filter(({ anchors }) => anchors.length === 0).map(({ group }) => group),
+    settledAnchors: spaces.flatMap(({ anchors }) =>
+      anchors.length > 0 && anchors.every(isSettled) ? anchors.slice(0, 1) : [],
+    ),
+  };
+}
+
 export function buildSpaces(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly anchors: ReadonlyArray<EnvironmentThreadShell>;
@@ -70,7 +79,10 @@ export function buildSpaces(input: {
         ),
         lastActivityAt: members[0] ? resolveThreadActivityTimestamp(members[0]) : null,
         isFinished:
-          members.length > 0 && members.every(isSettled) && needsYou.length + running.length === 0,
+          anchors.length === 0 &&
+          members.length > 0 &&
+          members.every(isSettled) &&
+          needsYou.length + running.length === 0,
       };
     })
     .toSorted(

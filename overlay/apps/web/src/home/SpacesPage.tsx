@@ -14,20 +14,15 @@ import { isElectron } from "../env";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { useServerConfigs } from "../state/entities";
-import {
-  useConnectedEnvironmentIds,
-  useEnvironments,
-  usePrimaryEnvironment,
-} from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironments } from "../state/environments";
 import { textDirection } from "../textDirection";
 import "./home.css";
 import { NewSpaceFields, useNewSpace } from "./NewSpaceFields";
 import { PagePicker } from "./PagePicker";
 import { spaceDropProps } from "./chatDrop";
-import { resolveSpaceHome, useSavedSpaceHome } from "./spaceHome";
 import type { Space } from "./spaces.logic";
 import { useCreateSpace } from "./useCreateSpace";
-import { useHomeProject } from "./useHomeProject";
+import { useSpaceHome } from "./useSpaceHome";
 import { useSpaceProjects, useSpaces } from "./useSpaces";
 
 function TurnOnSpaces({ environmentId, label }: { environmentId: EnvironmentId; label: string }) {
@@ -63,22 +58,8 @@ function NewSpaceForm({
   const gt = useGT();
   const navigate = useNavigate();
   const createSpace = useCreateSpace();
-  const { environments } = useEnvironments();
-  const primary = usePrimaryEnvironment();
-  const [savedHome, setSavedHome] = useSavedSpaceHome();
   const [saving, setSaving] = useState(false);
-  const machines = environments.filter(({ environmentId }) =>
-    projects.some((project) => project.environmentId === environmentId),
-  );
-  const { home, unavailable } = resolveSpaceHome(
-    machines,
-    savedHome,
-    primary?.environmentId ?? null,
-    import.meta.env.VITE_HOME_SPACES_ON,
-  );
-  const project = useHomeProject(
-    projects.filter((candidate) => candidate.environmentId === home?.environmentId),
-  );
+  const { machines, home, unavailable, project, setSavedHome } = useSpaceHome(projects);
   const current = spaces.filter((space) => !space.isFinished).map(({ group }) => group);
   const { isNamed, existing, create, fields } = useNewSpace(current);
 

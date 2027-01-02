@@ -50,6 +50,8 @@ The script downloads T3 Code 0.1.18 from its own repo, adds the files here, and 
 
 T3 Code only knows about a space through its chats, so Sunroom saves a new space as an empty chat that it hides. No agent runs. Every device that runs Sunroom and connects to that machine shows the space. Standard T3 Code apps, including the phone app, show the empty chat as a normal row. Remove it with **Delete space** in Sunroom.
 
+Sunroom also saves one for any space that lacks it, such as a space made on your phone, about 30 seconds after it sees the space. That keeps a space listed after you settle its last chat. It happens only while Sunroom is open and connected to the machine that saves new spaces.
+
 ## What is in here
 
 | Path | What it is |

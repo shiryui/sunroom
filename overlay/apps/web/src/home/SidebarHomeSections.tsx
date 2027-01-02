@@ -21,6 +21,7 @@ import { projectKeyOf } from "./projectOptions";
 import { ReorderableProjects } from "./ReorderableProjects";
 import { RequestSummary } from "./RequestSummary";
 import { spaceDropProps } from "./chatDrop";
+import { useKeepSpaces } from "./useKeepSpaces";
 import { useSpaces } from "./useSpaces";
 
 const COLLAPSED_PROJECT_COUNT = 6;
@@ -203,6 +204,7 @@ export function SidebarHomeSections({
   onShowOnlyProject: (projectKey: string | null) => void;
 }) {
   const gt = useGT();
+  useKeepSpaces();
   const threads = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const now = `${useNowMinute()}:00.000Z`;

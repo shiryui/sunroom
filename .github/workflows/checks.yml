@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Test the comment check
         run: node --test checks/new-comments.test.mjs
+      - name: Test the server timer
+        run: python3 server/test_keep_spaces.py
       - name: Look for new comments
         run: node checks/new-comments.mjs "$BASE"
         env:

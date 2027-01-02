@@ -52,6 +52,8 @@ T3 Code only knows about a space through its chats, so Sunroom saves a new space
 
 Sunroom also saves one for any space that lacks it, such as a space made on your phone, about 30 seconds after it sees the space. That keeps a space listed after you settle its last chat. It happens only while Sunroom is open and connected to the machine that saves new spaces.
 
+Settling a whole space on your phone settles its empty chat too. Sunroom reopens it the next time it is open. If the machine that saves new spaces is an always-on Linux server, it can do that within about a minute instead. Copy the `server/` folder there and run `server/install.sh` as the user that runs T3 Code. It needs Python 3 and systemd. To remove it, run `systemctl --user disable --now sunroom-keep-spaces.timer`.
+
 ## What is in here
 
 | Path | What it is |
@@ -60,6 +62,7 @@ Sunroom also saves one for any space that lacks it, such as a space made on your
 | `changes.patch` | Edits to files T3 Code already has, except `routeTree.gen.ts`, which the build writes |
 | `look/` | Colours and chat row layout |
 | `setup.sh` | Downloads T3 Code, adds the changes and builds |
+| `server/` | Optional timer that keeps spaces listed from an always-on Linux server |
 | `checks/` | Checks that GitHub runs on every push and pull request |
 
 T3 Code itself is not in this repo.
@@ -73,9 +76,10 @@ checks/t3code.sh lint
 checks/t3code.sh test-client
 checks/t3code.sh test-web
 node checks/new-comments.mjs
+python3 server/test_keep_spaces.py
 ```
 
-The last one reads committed changes only.
+The comment check reads committed changes only.
 
 ## Credits
 

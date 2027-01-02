@@ -1,0 +1,7 @@
+[Unit]
+Description=Keep Sunroom spaces listed after their chats are settled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 %h/.local/share/sunroom/keep_spaces.py
+TimeoutStartSec=5min
